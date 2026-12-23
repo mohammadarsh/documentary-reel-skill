@@ -1,0 +1,118 @@
+{
+  "title": "The Nvidia Crisis (2026) - Part 1: Ek Report, Do Trillion Gayab",
+  "takes": [
+    {
+      "take": "T01_cold_open",
+      "lines": [
+        {
+          "id": 1,
+          "text": "October 2026 tak Nvidia duniya ki sabse keemti company thi.",
+          "spoken": "October do hazaar chhabbees tak Nvidia duniya ki sabse keemti company thi.",
+          "hero": "Chapter title card over dark server-room corridor",
+          "typed": "CASE FILE: OCT 2026"
+        },
+        {
+          "id": 2,
+          "text": "Market value kareeb $5.8 trillion tak pahunch chuka tha.",
+          "spoken": "Market value kareeb paanch point aath trillion dollar tak pahunch chuka tha.",
+          "hero": "Big rolling counter up to 5.8T",
+          "typed": "MARKET CAP: $5.8T",
+          "gap_after": 0.6
+        }
+      ]
+    },
+    {
+      "take": "T02_empire",
+      "lines": [
+        {
+          "id": 3,
+          "text": "Har bada AI model, data center, aur superpower ek hi naam par chal raha tha.",
+          "spoken": "Har bada AI model, data center, aur superpower ek hi naam par chal raha tha.",
+          "hero": "Chip wafer macro full-frame plate",
+          "typed": "GLOBAL AI INFRASTRUCTURE"
+        },
+        {
+          "id": 4,
+          "text": "Us samrajya ka chehra the co-founder aur CEO, Jensen Huang.",
+          "spoken": "Us samrajya ka chehra the co-founder aur CEO, Jensen Huang.",
+          "hero": "Dossier profile card with silhouette",
+          "typed": "DOSSIER SUBJECT: CEO"
+        },
+        {
+          "id": 5,
+          "text": "Jinki personal net worth kareeb $207 billion maani ja rahi thi.",
+          "spoken": "Jinki personal net worth kareeb do sau saat billion dollar maani ja rahi thi.",
+          "hero": "Kraft data card with gold hairline",
+          "typed": "EST. NET WORTH: $207B",
+          "gap_after": 0.6
+        }
+      ]
+    },
+    {
+      "take": "T03_the_report",
+      "lines": [
+        {
+          "id": 6,
+          "text": "Phir aayi 29 October 2026 — ek report ne sab hila diya.",
+          "spoken": "Phir aayi untees October do hazaar chhabbees — ek report ne sab hila diya.",
+          "hero": "Newspaper masthead THE SILICON ARCHIVE",
+          "typed": "OCT 29, 2026 DISPATCH"
+        },
+        {
+          "id": 7,
+          "text": "Report mein extramarital affair ka daawa tha Singapore ki Megaspeed firm executive ke saath.",
+          "spoken": "Report mein extramarital affair ka daawa tha Singapore ki Megaspeed firm executive ke saath.",
+          "hero": "Map arc Santa Clara to Singapore",
+          "typed": "MEGASPEED INTERNATIONAL"
+        },
+        {
+          "id": 8,
+          "text": "Aur intelligence officials ke hawale se China intelligence link par shaq bataya gaya.",
+          "spoken": "Aur intelligence officials ke hawale se China intelligence link par shaq bataya gaya.",
+          "hero": "Redacted memo with red highlighter wipe",
+          "typed": "SUSPECTED - NOT CHARGED"
+        },
+        {
+          "id": 9,
+          "text": "Doosre officials ne isey dispute kiya aur Beijing ne aarop kharij kar diye.",
+          "spoken": "Doosre officials ne isey dispute kiya aur Beijing ne aarop kharij kar diye.",
+          "hero": "Split balance card showing disputed status",
+          "typed": "NO EVIDENCE OR CHARGES",
+          "gap_after": 0.6
+        }
+      ]
+    },
+    {
+      "take": "T04_fallout",
+      "lines": [
+        {
+          "id": 10,
+          "text": "Phir bhi, aisa shaq market ke liye bada jhatka ban gaya.",
+          "spoken": "Phir bhi, aisa shaq market ke liye bada jhatka ban gaya.",
+          "hero": "Stock-drop chart card in charcoal and red",
+          "typed": "SELLOFF TRIGGERED"
+        },
+        {
+          "id": 11,
+          "text": "Kareeb $2.8 trillion ki market value kuch hafton mein gayab ho gayi.",
+          "spoken": "Kareeb do point aath trillion dollar ki market value kuch hafton mein gayab ho gayi.",
+          "hero": "Distressed big number minus 2.8T",
+          "typed": "VALUE LOST: ~$2.8T"
+        },
+        {
+          "id": 12,
+          "text": "Asli sawaal tha — Singapore ki woh company Megaspeed aakhir thi kya? Dekhiye Part Two mein.",
+          "spoken": "Asli sawaal tha — Singapore ki woh company Megaspeed aakhir thi kya? Dekhiye Part Two mein.",
+          "hero": "Outro dossier card with OPEN stamp",
+          "typed": "PART TWO: MEGASPEED",
+          "gap_after": 1.2
+        }
+      ]
+    }
+  ],
+  "fact_notes": [
+    "Peak market cap ~$5.8T in early October 2026; Jensen Huang net worth ~$207B (Forbes/Nasdaq reporting).",
+    "Oct 29, 2026: NYT reported U.S. intelligence suspicions involving Alice Huang (former Megaspeed executive) and Jensen Huang; disputed by other officials, denied by Beijing, no espionage charges filed.",
+    "Selloff erased roughly $2.8T-$2.9T in market value (~50% decline from October peak)."
+  ]
+}

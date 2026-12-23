@@ -1,0 +1,231 @@
+# Vintage Dossier — Documentary Skill for Gemini & AI Coding Agents
+
+> **Agent skill for researching, scripting, sound-designing, and rendering Vintage Dossier documentary MP4 reels (9:16 & 16:9) directly in Gemini, Antigravity, Claude Code, Codex, and Cursor.**
+
+Create researched, narrated, **H.264/AAC MP4 documentary reels** (`9:16` vertical `1080×1920` or `16:9` HD `1280×720`) entirely from code.
+
+Combines two complementary skills in one repo (nothing removed, both work together):
+
+1. **`crime-doc-dossier-editor`** — "Vintage Dossier" detective case-file style (charcoal desk, sepia archival photos, torn kraft & parchment cards, olive-grade fictional newspapers, redaction bars, rubber stamp slams, dashed route maps, 35mm film-strip timelines, red-thread evidence boards, mobile-safe captions, and story-matched SFX profiles).
+2. **`cinematic-film`** *(companion, MIT — from [`Moh4696/cinematic-skill`](https://github.com/Moh4696/cinematic-skill))* — continuous one-world Skia camera engine, script/chronology linter (`make_beats.py`), Wikimedia Commons archive fetcher with license checks (`fetch_commons.py`), projected vector maps (`make_map.py`), 17-cue procedural SFX synthesizer (`build_sfx.py`), sidechain/LUFS audio mixer (`mix_soundtrack.py`), and 4-style caption burner (`burn_captions.py`).
+
+Plus **`research_dossier.py`** — a zero-API-key pre-script research builder that pulls Wikipedia summaries & timeline leads, peer-reviewed Crossref DOI papers, Library of Congress records, and free-license Wikimedia Commons photo leads into structured Markdown and JSON.
+
+---
+
+## Features at a Glance
+
+- **Automated Pre-Script Research (`research_dossier.py`)** — builds `research/<slug>/research.md`, `sources.json`, and `photos_candidates.json` before you write a single line of narration.
+- **Full Vintage Dossier Renderer (`render_dossier.py`)** — 12 visual modules: `title`, `photo_full`, `polaroid`, `character`, `map`, `newspaper`, `explainer`, `document` (animated redaction bars + stamp slam), `quote`, `timeline` (vertical 35mm film strip), `board` (red-thread evidence board), and `outro`.
+- **Story-Matched Sound Design (No Generic Rain Noise)** — built-in SFX profiles (`vintage_mystery`, `tech_thriller`, `corporate_legal`, `none`) plus per-shot custom `"sfx": [...]` cues exported directly to `build_sfx.py` (`17` procedural cue types + two-pass `-15 LUFS / -1.5 dBTP` loudness normalization).
+- **Fast Preview Before Full Render** — `--probe` exports individual PNG stills and `--strip` creates a 4-column transition contact sheet without encoding the entire MP4.
+- **Flexible Subtitles** — baked mobile-safe captions (`x: 60–960, y: 220–1600` on `9:16`), separate `.srt` export (`--srt`), clean caption-free MP4 (`--no-subs`), or second-pass `burn_captions.py` (`highlighter`, `clean`, `paper`, `redbar`).
+- **Real H.264/AAC MP4 Only** — pipes raw RGB24 frames directly to `ffmpeg` `stdin` (`libx264 -crf 23 -preset medium -pix_fmt yuv420p -c:a aac -movflags +faststart`) with deadlock-free stderr file logging.
+
+---
+
+## Quick Install (Use Directly in Gemini Tasks & Agents)
+
+> Repository: https://github.com/mohammadarsh/documentary-reel-skill
+
+### 1. Gemini CLI Extension
+```bash
+gemini extensions install https://github.com/mohammadarsh/documentary-reel-skill
+```
+
+### 2. Google Antigravity / Any Agent (`npx skills`)
+```bash
+npx skills add mohammadarsh/documentary-reel-skill
+```
+
+### 3. Manual Clone (Works Everywhere)
+```bash
+git clone https://github.com/mohammadarsh/documentary-reel-skill.git
+cd documentary-reel-skill
+pip install -r requirements.txt
+```
+
+Verify everything is ready (Python, NumPy, Pillow, Skia, SciPy, FFmpeg codecs/filters, fonts, and RAM worker limits):
+```bash
+python skills/cinematic-film/scripts/check_setup.py
+```
+
+*(On Windows, use `python` instead of `python3` if `python3` points to the Microsoft Store alias.)*
+
+### Prerequisites
+- **Python 3.9+** (`pillow`, `numpy`, `skia-python`, optional `scipy`)
+- **`ffmpeg` and `ffprobe`** on your `PATH` (full build with `libx264`, `loudnorm`, and `sidechaincompress`)
+  - **Windows:** `winget install Gyan.FFmpeg`
+  - **macOS:** `brew install ffmpeg`
+  - **Ubuntu/Debian:** `sudo apt install ffmpeg`
+- **Fonts:** Windows uses `Georgia`, `Courier New Bold`, and `Arial` out of the box. On Linux/macOS, fetch open-licensed condensed/handwriting fonts with:
+  ```bash
+  python skills/cinematic-film/scripts/get_fonts.py --project my-project
+  ```
+- **Optional:** `pip install faster-whisper edge-tts` for automated timestamp alignment from your recorded voiceover WAV and optional TTS generation.
+
+---
+
+## Repository Layout
+
+```text
+.
+├── README.md                          # Complete setup & usage guide
+├── LICENSE                            # MIT License (with cinematic-film attribution)
+├── gemini-extension.json              # Gemini CLI extension manifest
+├── requirements.txt                   # Python dependencies
+├── render_dossier.py                  # Vintage Dossier 24 fps MP4 renderer
+├── research_dossier.py                # Automated pre-script research builder
+├── shots.json                         # Sample Roopkund 18-shot timeline manifest
+├── shots_nvidia.json                  # Sample Nvidia Crisis 14-shot manifest with custom SFX
+├── roopkund_script.md                 # Sample 5-part Hinglish historical mystery script
+├── jensen_huang_script.md             # Sample 5-part Hinglish investigative tech/legal script
+├── skills/
+│   ├── crime-doc-dossier-editor/      # Main Vintage Dossier skill (SKILL.md)
+│   └── cinematic-film/                # Companion Skia engine + 16 pipeline scripts
+└── .agents/
+    └── skills/                        # Auto-loaded workspace mirror for Antigravity
+```
+
+*(Generated outputs, recordings, and downloaded scene images are excluded via `.gitignore`.)*
+
+---
+
+## End-to-End Gemini Task Workflow
+
+Paste any of these prompts directly inside a Gemini task or Antigravity conversation once the skill is installed:
+
+### Step 1 — Research & Fact-Check
+> `"Use research_dossier.py and crime-doc-dossier-editor to research <YOUR TOPIC>, save sources to research/, and verify key dates and claims before writing."`
+
+CLI equivalent:
+```bash
+python research_dossier.py --topic "Roopkund"
+```
+Outputs `research/<slug>/research.md`, `sources.json`, and `photos_candidates.json`.
+
+### Step 2 — Write Script & Lint Beats
+> `"Write a 5-part Hinglish Vintage Dossier script on <YOUR TOPIC> with calm, close-mic investigative delivery and spelled-out numbers for TTS. Lint Part 1 with make_beats.py."`
+
+```bash
+python skills/cinematic-film/scripts/make_beats.py --project projects/my-topic
+```
+
+### Step 3 — Voiceover Prompt Template
+Paste this into your TTS tool when recording `Voice/<topic>_part1.wav`:
+```text
+Calm, deep, close-mic Indian male investigative documentary narrator.
+Conversational Hinglish, slow steady pace (0.92x), warm dry studio voice.
+Serious, neutral, and curious — never loud, hyped, or dramatic.
+Take short natural pauses before key dates, numbers, and turning points.
+```
+
+### Step 4 — Align Shots, Match SFX, Preview & Render MP4
+> `"Use crime-doc-dossier-editor to align shots to Voice/my_part1.wav, generate matching monochrome archival visuals (no AI portraits of real living people), choose a story-matched SFX profile, probe key frames, and render a 1080x1920 24 fps H.264/AAC MP4."`
+
+CLI commands:
+```bash
+# 1) Export SRT + custom SFX cue list + fast PNG preview stills (no full MP4 encode yet)
+python render_dossier.py \
+  --audio Voice/nvidia_part1.wav \
+  --shots shots_nvidia.json \
+  --scenes assets/scenes_nvidia \
+  --masthead "THE SILICON ARCHIVE" \
+  --sfx-profile tech_thriller \
+  --srt output/nvidia_part1.srt \
+  --cues output/nvidia_part1_cues.json \
+  --probe "5,39.5,51,103.5,112,116.5" \
+  --out output/nvidia_part1.mp4
+
+# 2) Synthesize bespoke 17-cue SFX track from the cue list (zero rain hiss!)
+python skills/cinematic-film/scripts/build_sfx.py --project my_sfx_project
+
+# 3) Full 24 fps H.264/AAC MP4 render with two-pass -15 LUFS loudness normalization
+python render_dossier.py \
+  --audio Voice/nvidia_part1.wav \
+  --shots shots_nvidia.json \
+  --scenes assets/scenes_nvidia \
+  --masthead "THE SILICON ARCHIVE" \
+  --sfx-profile tech_thriller \
+  --sfx my_sfx_project/audio/sfx.wav \
+  --loudnorm \
+  --out output/nvidia_part1.mp4
+```
+
+---
+
+## `render_dossier.py` CLI Reference
+
+| Flag | Default | Description |
+|---|---|---|
+| `--audio` | *(required)* | Input voiceover file (`WAV` / `MP3` / `M4A`) |
+| `--shots` | `shots.json` | Shot timeline JSON manifest |
+| `--out` | `output/reel.mp4` | Output H.264/AAC `.mp4` path |
+| `--mode` | `9:16` | `9:16` (`1080×1920`) or `16:9` (`1280×720`) |
+| `--scenes` | `assets/scenes` | Folder containing scene images (`S01.png` / `N01.png`, etc.) |
+| `--masthead` | `THE HIMALAYAN ARCHIVE` | Default fictional newspaper masthead |
+| `--sfx-profile` | `vintage_mystery` | `vintage_mystery`, `tech_thriller`, `corporate_legal`, or `none` |
+| `--sfx` | `""` | External SFX WAV (e.g. generated by `build_sfx.py`) |
+| `--loudnorm` | off | Two-pass `-15 LUFS / -1.5 dBTP` loudness normalization |
+| `--srt` | `""` | Export timed `.srt` subtitle file scaled to exact audio length |
+| `--cues` | `""` | Export `sfx_cues.json` for `build_sfx.py` |
+| `--probe` | `""` | Comma-separated timestamps for fast PNG stills (`output/probe/`) |
+| `--strip` | `""` | `t0:t1:n` 4-column contact sheet JPG of a move/transition |
+| `--no-subs` | off | Render clean caption-free MP4 (pair with `--srt` or `burn_captions.py`) |
+
+---
+
+## Story-Matched SFX Profiles
+
+Never reuse the same background noise across unrelated genres:
+
+| Profile | Best For | Sound Character |
+|---|---|---|
+| `vintage_mystery` | Historical mysteries, true crime, archaeology | Warm low archival drone + ultra-sparse soft crackle + shutter hits |
+| `tech_thriller` | Modern tech, AI, cybersecurity, geopolitical stories | Clean pulsing sub-bass tone — **zero rain hiss, zero vinyl crackle** |
+| `corporate_legal` | Court cases, boardroom scandals, financial probes | Restrained dark room bed — **zero hiss, zero crackle** |
+| `none` | Pure voiceover + custom per-shot cues only | Silent bed; only your shot-level `"sfx"` hits fire |
+
+For exact cue-by-cue control, add an `"sfx"` array inside any shot in `shots.json` (supported types from `build_sfx.py`: `whoosh`, `pop`, `slide`, `marker`, `pencil`, `tick`, `snip`, `click`, `stamp`, `impact`, `boom`, `ticks`, `shimmer`, `drop`, `riser`, `heartbeat`, `clock`):
+
+```json
+"sfx": [
+  {"type": "ticks", "at": 0.45, "gain": 0.40},
+  {"type": "heartbeat", "at": 5.2, "gain": 0.50},
+  {"type": "stamp", "at": "beat", "gain": 0.58}
+]
+```
+
+---
+
+## Standing Editing & Editorial Rules
+
+1. **Layout pacing:** ~70% full-frame (`100%`) / ~30% split (`60/40` & `40/60`), never two splits back-to-back, opening and closing on `100%`.
+2. **Mobile `9:16` safe zone:** Keep all headlines, pins, stamps, and subtitles inside `x: 60–960`, `y: 220–1600` on `1080×1920`.
+3. **Never static:** Continuous alternating push/pull drift with subtle `±0.35°` rotation and motion beats every 3–5 seconds (9:16).
+4. **Honest visuals:** Never generate fake AI portraits of real living people or real newspaper logos. Use licensed public-domain/CC photos (credited in `credits.md`), silhouettes, or fictional mastheads.
+5. **Typography safety:** Default to Romanized Hinglish / English with `Georgia`, `Courier New Bold`, and `Arial` when Pillow lacks `libraqm`/HarfBuzz Devanagari shaping.
+6. **AI corner trim:** Automatically trims `5.5%` off bottom and right edges before framing scene images into Polaroids.
+
+---
+
+## Pushing This Repo to GitHub
+
+1. Install **Git** (if not installed on Windows: `winget install Git.Git`).
+2. Create an empty repository on GitHub (e.g., `https://github.com/mohammadarsh/documentary-reel-skill`).
+3. Run from this folder:
+   ```powershell
+   git init
+   git add .
+   git commit -m "Initial release: Vintage Dossier documentary skill + research + SFX profiles"
+   git branch -M main
+   git remote add origin https://github.com/mohammadarsh/documentary-reel-skill.git
+   git push -u origin main
+   ```
+
+---
+
+## Credits & License
+
+- **MIT License** — see [LICENSE](LICENSE).
+- Companion `cinematic-film` engine and pipeline scripts are sourced from [`Moh4696/cinematic-skill`](https://github.com/Moh4696/cinematic-skill) (MIT License, Copyright (c) 2026 exploraX).

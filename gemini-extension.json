@@ -1,0 +1,5 @@
+{
+  "name": "vintage-dossier-documentary-skill",
+  "version": "1.0.0",
+  "description": "Agent skill for researching, scripting, sound-designing, and rendering Vintage Dossier documentary MP4 reels (9:16 & 16:9) directly in Gemini, Antigravity, Claude Code, Codex, and Cursor."
+}

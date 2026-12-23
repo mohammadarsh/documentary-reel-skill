@@ -1,0 +1,318 @@
+[
+  {
+    "id": "N01",
+    "t0": 0.0,
+    "t1": 8.8,
+    "layout": "100%",
+    "module": "title",
+    "tag": "CASE FILE: OCT 2026",
+    "headline": "NVIDIA CRISIS",
+    "subline": "EK REPORT, DO TRILLION GAYAB",
+    "captions": [
+      [0.0, 2.85, "October 2026 tak..."],
+      [2.85, 5.55, "Nvidia sirf ek tech company nahi thi."],
+      [5.55, 8.75, "Woh duniya ki sabse keemti public company thi."]
+    ],
+    "stamp": "CASE OPENED",
+    "sfx": [
+      {"type": "boom", "at": 0.05, "gain": 0.62},
+      {"type": "stamp", "at": "beat", "gain": 0.58}
+    ],
+    "transition": "whip",
+    "beat": 4.4
+  },
+  {
+    "id": "N02",
+    "t0": 8.8,
+    "t1": 14.1,
+    "layout": "60/40",
+    "module": "polaroid",
+    "tag": "MARKET PEAK",
+    "headline": "$5.8 TRILLION",
+    "subline": "OCTOBER 2026 VALUATION",
+    "captions": [
+      [8.85, 14.05, "Jiska market value kareeb $5.8 trillion tak pahunch chuka tha."]
+    ],
+    "stamp": "NO. 1 WORLDWIDE",
+    "sfx": [
+      {"type": "pop", "at": 0.08, "gain": 0.42},
+      {"type": "ticks", "at": 0.45, "gain": 0.40},
+      {"type": "stamp", "at": "beat", "gain": 0.55}
+    ],
+    "transition": "whip",
+    "beat": 2.8
+  },
+  {
+    "id": "N03",
+    "t0": 14.1,
+    "t1": 23.4,
+    "layout": "100%",
+    "module": "photo_full",
+    "tag": "GLOBAL AI ENGINE",
+    "headline": "AI INFRASTRUCTURE",
+    "subline": "MODELS  |  DATA CENTERS  |  SUPERPOWERS",
+    "captions": [
+      [14.15, 19.0, "Har bada AI model. Har data center. Har government superpower."],
+      [19.0, 23.35, "Sab kuch ek hi naam ke chips par chal raha tha... Nvidia."]
+    ],
+    "stamp": "",
+    "sfx": [
+      {"type": "shimmer", "at": 0.25, "gain": 0.34},
+      {"type": "impact", "at": 6.8, "gain": 0.45}
+    ],
+    "transition": "whip",
+    "beat": 4.6
+  },
+  {
+    "id": "N04",
+    "t0": 23.4,
+    "t1": 29.6,
+    "layout": "40/60",
+    "module": "character",
+    "subject_tag": "CO-FOUNDER & CEO",
+    "tag": "CORPORATE HQ",
+    "headline": "JENSEN HUANG",
+    "subline": "NVIDIA CORPORATION",
+    "captions": [
+      [23.45, 26.4, "Aur us samrajya ka sabse bada chehra the..."],
+      [26.4, 29.55, "co-founder aur CEO, Jensen Huang."]
+    ],
+    "stamp": "",
+    "sfx": [
+      {"type": "pop", "at": 0.08, "gain": 0.40},
+      {"type": "click", "at": 2.9, "gain": 0.36}
+    ],
+    "transition": "whip",
+    "beat": 3.0
+  },
+  {
+    "id": "N05",
+    "t0": 29.6,
+    "t1": 34.6,
+    "layout": "100%",
+    "module": "photo_full",
+    "tag": "EXECUTIVE WEALTH",
+    "headline": "$207 BILLION",
+    "subline": "EST. PERSONAL NET WORTH",
+    "captions": [
+      [29.65, 34.55, "Jinki personal net worth tab kareeb $207 billion maani ja rahi thi."]
+    ],
+    "stamp": "",
+    "sfx": [
+      {"type": "ticks", "at": 0.30, "gain": 0.38},
+      {"type": "impact", "at": "beat", "gain": 0.44}
+    ],
+    "transition": "flash",
+    "beat": 2.4
+  },
+  {
+    "id": "N06",
+    "t0": 34.6,
+    "t1": 43.2,
+    "layout": "100%",
+    "module": "newspaper",
+    "masthead": "THE SILICON ARCHIVE",
+    "tag": "SPECIAL DISPATCH  |  OCT 29, 2026",
+    "headline": "INTELLIGENCE REPORT SHOCK",
+    "subline": "ANONYMOUS BRIEFINGS TRIGGER SCRUTINY",
+    "captions": [
+      [34.65, 38.45, "Phir aayi... 29 October 2026."],
+      [38.45, 43.15, "The New York Times ne ek report publish ki."]
+    ],
+    "stamp": "",
+    "sfx": [
+      {"type": "slide", "at": 0.08, "gain": 0.40},
+      {"type": "marker", "at": "beat", "gain": 0.46}
+    ],
+    "transition": "whip",
+    "beat": 4.2
+  },
+  {
+    "id": "N07",
+    "t0": 43.2,
+    "t1": 55.0,
+    "layout": "100%",
+    "module": "map",
+    "tag": "SINGAPORE NEXUS",
+    "map_start_label": "SANTA CLARA",
+    "map_label": "MEGASPEED (SG)",
+    "headline": "MEGASPEED INTL",
+    "subline": "SINGAPORE CLOUD PARTNER",
+    "captions": [
+      [43.25, 49.4, "Report mein extramarital affair ka daawa kiya gaya Alice Huang ke saath..."],
+      [49.4, 54.95, "jo Singapore ki cloud firm Megaspeed International ki former executive thin."]
+    ],
+    "stamp": "",
+    "sfx": [
+      {"type": "whoosh", "at": 0.25, "gain": 0.36},
+      {"type": "pop", "at": "beat", "gain": 0.46}
+    ],
+    "transition": "whip",
+    "beat": 6.2
+  },
+  {
+    "id": "N08",
+    "t0": 55.0,
+    "t1": 69.0,
+    "layout": "100%",
+    "module": "document",
+    "doc_header": "REPORTED BRIEFING  //  OCT 2026",
+    "headline": "SUSPECTED LINK",
+    "subline": "ALLEGED MSS RECRUITMENT CONCERN",
+    "captions": [
+      [55.05, 60.85, "Aur asli bomb... uske agle sentence mein tha."],
+      [60.85, 69.0, "Kuch U.S. officials ko shaq tha ki China ki MSS ne unhe recruit kiya ho."]
+    ],
+    "stamp": "UNCHARGED",
+    "sfx": [
+      {"type": "slide", "at": 0.08, "gain": 0.36},
+      {"type": "pencil", "at": 1.6, "dur": 1.4, "gain": 0.34},
+      {"type": "heartbeat", "at": 5.2, "gain": 0.50},
+      {"type": "heartbeat", "at": 6.2, "gain": 0.50},
+      {"type": "heartbeat", "at": 7.2, "gain": 0.46},
+      {"type": "stamp", "at": "beat", "gain": 0.60}
+    ],
+    "transition": "flash",
+    "beat": 6.4
+  },
+  {
+    "id": "N09",
+    "t0": 69.0,
+    "t1": 80.2,
+    "layout": "60/40",
+    "module": "quote",
+    "tag": "OFFICIAL RESPONSE",
+    "quote": "Doosre officials ne isey dispute kiya, aur Beijing ne in aaropon ko poori tarah kharij kiya.",
+    "subline": "REPORTED - DISPUTED CLAIM",
+    "captions": [
+      [69.05, 73.45, "Rukiye. Yahan ek baat bilkul saaf karna zaroori hai."],
+      [73.45, 77.05, "Kai doosre officials ne is characterization ko dispute kiya."],
+      [77.05, 80.15, "Beijing ne in aaropon ko poori tarah kharij kiya."]
+    ],
+    "stamp": "DISPUTED",
+    "sfx": [
+      {"type": "pop", "at": 0.08, "gain": 0.38},
+      {"type": "stamp", "at": "beat", "gain": 0.54}
+    ],
+    "transition": "whip",
+    "beat": 5.5
+  },
+  {
+    "id": "N10",
+    "t0": 80.2,
+    "t1": 87.4,
+    "layout": "100%",
+    "module": "explainer",
+    "tag": "FACT CHECK STATUS",
+    "headline": "EVIDENCE CHECKLIST",
+    "subline": "NO CRIMINAL CHARGE TO DATE",
+    "bullets": [
+      "- NO ESPIONAGE CHARGES FILED",
+      "- NO PUBLIC EVIDENCE RELEASED",
+      "- DISPUTED AMONG U.S. OFFICIALS"
+    ],
+    "captions": [
+      [80.25, 84.45, "Aur ab tak... is espionage angle par na koi criminal charge laga hai..."],
+      [84.45, 87.35, "na koi public saboot samne aaya hai."]
+    ],
+    "stamp": "",
+    "sfx": [
+      {"type": "slide", "at": 0.08, "gain": 0.35},
+      {"type": "marker", "at": "beat", "gain": 0.44}
+    ],
+    "transition": "whip",
+    "beat": 3.4
+  },
+  {
+    "id": "N11",
+    "t0": 87.4,
+    "t1": 98.0,
+    "layout": "100%",
+    "module": "photo_full",
+    "tag": "MARKET SHOCK",
+    "headline": "NATIONAL SECURITY",
+    "subline": "INVESTOR CONFIDENCE SHAKEN",
+    "captions": [
+      [87.45, 93.05, "Jis company ke chips par America ka AI aur national security depend ho..."],
+      [93.05, 97.95, "uske CEO par aisa shaq bhar jaana... market ke liye jhatka tha."]
+    ],
+    "stamp": "",
+    "sfx": [
+      {"type": "clock", "at": 1.2, "dur": 4.0, "gain": 0.38},
+      {"type": "riser", "at": 7.6, "dur": 2.4, "gain": 0.48}
+    ],
+    "transition": "whip",
+    "beat": 5.0
+  },
+  {
+    "id": "N12",
+    "t0": 98.0,
+    "t1": 108.0,
+    "layout": "40/60",
+    "module": "polaroid",
+    "tag": "HISTORIC SELLOFF",
+    "headline": "-$2.8 TRILLION",
+    "subline": "SHARES NEARLY HALVED",
+    "captions": [
+      [98.05, 103.25, "Kuch hi hafton mein Nvidia shares peak se lagbhag aadhhe reh gaye."],
+      [103.25, 107.95, "Kareeb $2.8 trillion ki market value... hawa mein ud gayi."]
+    ],
+    "stamp": "VALUE ERASED",
+    "sfx": [
+      {"type": "drop", "at": 0.15, "gain": 0.50},
+      {"type": "impact", "at": 4.9, "gain": 0.56},
+      {"type": "stamp", "at": "beat", "gain": 0.58}
+    ],
+    "transition": "whip",
+    "beat": 5.2
+  },
+  {
+    "id": "N13",
+    "t0": 108.0,
+    "t1": 115.6,
+    "layout": "100%",
+    "module": "board",
+    "tag": "OPEN INVESTIGATION",
+    "headline": "WHO?",
+    "subline": "MEGASPEED LINK",
+    "links": ["N03", "N07", "N11", "N12"],
+    "captions": [
+      [108.05, 110.65, "Aur yeh toh sirf shuruaat thi."],
+      [110.9, 115.55, "Asli sawaal tha — Singapore ki woh company Megaspeed aakhir thi kya?"]
+    ],
+    "stamp": "",
+    "sfx": [
+      {"type": "slide", "at": 0.12, "gain": 0.36},
+      {"type": "tick", "at": 1.1, "gain": 0.36},
+      {"type": "tick", "at": 2.0, "gain": 0.36},
+      {"type": "tick", "at": 2.9, "gain": 0.36}
+    ],
+    "transition": "dip",
+    "beat": 3.5
+  },
+  {
+    "id": "N14",
+    "t0": 115.6,
+    "t1": 118.08,
+    "layout": "100%",
+    "module": "outro",
+    "tag": "PART 1 COMPLETE",
+    "headline": "PART TWO",
+    "subline": "UP NEXT: SINGAPORE CONNECTION",
+    "summary_lines": [
+      "CASE STATUS :  OPEN",
+      "MARKET DROP :  ~$2.8T",
+      "SPY CHARGES :  NONE FILED"
+    ],
+    "captions": [
+      [115.65, 118.08, "Dekhiye Part Two mein."]
+    ],
+    "stamp": "TO BE CONTINUED",
+    "sfx": [
+      {"type": "impact", "at": 0.05, "gain": 0.54},
+      {"type": "stamp", "at": "beat", "gain": 0.56}
+    ],
+    "transition": "dip",
+    "beat": 0.55
+  }
+]

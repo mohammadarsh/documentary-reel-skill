@@ -1,0 +1,17 @@
+# Generated media & local recordings (keep repo lightweight)
+Voice/
+output/
+assets/scenes/
+assets/scenes_*/
+research/
+projects/*/audio/
+projects/*/out/
+projects/*/assets/photos/
+projects/*/assets/prep/
+
+# Python / OS artifacts
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.log

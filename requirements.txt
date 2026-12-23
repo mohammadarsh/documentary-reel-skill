@@ -1,0 +1,12 @@
+# Core packages for Vintage Dossier (render_dossier.py) & Companion cinematic-film skill
+# Install: pip install -r requirements.txt
+# System tools required on PATH: ffmpeg and ffprobe (full build with libx264, loudnorm, sidechaincompress)
+
+pillow>=10
+numpy>=1.24
+skia-python>=87.6      # Companion continuous-camera Skia engine (tested with 144.1)
+scipy>=1.10            # Optional: faster SFX rendering in build_sfx.py
+
+# Optional voice/transcription utilities used in Hinglish workflows:
+# edge-tts
+# faster-whisper

@@ -1,0 +1,1238 @@
+import argparse
+import json
+import math
+import os
+import subprocess
+import wave
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+PALETTE = {
+    "charcoal": (37, 37, 37),
+    "charcoal_deep": (22, 21, 19),
+    "ink": (58, 45, 34),
+    "gold": (201, 171, 128),
+    "bone": (214, 206, 194),
+    "red": (200, 40, 44),
+    "string_red": (176, 31, 38),
+    "olive": (79, 80, 62),
+    "parchment": (224, 211, 186),
+    "kraft": (184, 154, 114),
+    "newsprint": (198, 194, 178),
+    "polaroid": (234, 226, 210),
+    "orange_tag": (159, 98, 42),
+    "tape": (214, 198, 162),
+    "board_grey": (76, 75, 72),
+}
+
+FPS = 24
+RESAMPLE = Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.LANCZOS
+BICUBIC = Image.Resampling.BICUBIC if hasattr(Image, "Resampling") else Image.BICUBIC
+
+
+def clamp(val, lo, hi):
+    return lo if val < lo else hi if val > hi else val
+
+
+def ease_out_cubic(t):
+    t = clamp(t, 0.0, 1.0)
+    return 1.0 - (1.0 - t) ** 3
+
+
+def ease_in_out(t):
+    t = clamp(t, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def probe_audio_duration(audio_path):
+    cmd = [
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", audio_path,
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        return max(1.0, float(res.stdout.strip()))
+    except Exception as exc:
+        raise RuntimeError(f"ffprobe failed on {audio_path}: {exc}") from exc
+
+
+def load_font(size, bold=False, serif=False, mono=False):
+    candidates = []
+    if serif:
+        candidates = [
+            "C:\\Windows\\Fonts\\georgiab.ttf" if bold else "C:\\Windows\\Fonts\\georgia.ttf",
+            "C:\\Windows\\Fonts\\timesbd.ttf" if bold else "C:\\Windows\\Fonts\\times.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+            "/System/Library/Fonts/Supplemental/Georgia Bold.ttf" if bold else "/System/Library/Fonts/Supplemental/Georgia.ttf",
+        ]
+    elif mono:
+        candidates = [
+            "C:\\Windows\\Fonts\\courbd.ttf" if bold else "C:\\Windows\\Fonts\\cour.ttf",
+            "C:\\Windows\\Fonts\\consolab.ttf" if bold else "C:\\Windows\\Fonts\\consola.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+            "/System/Library/Fonts/Supplemental/Courier New Bold.ttf" if bold else "/System/Library/Fonts/Supplemental/Courier New.ttf",
+        ]
+    else:
+        candidates = [
+            "C:\\Windows\\Fonts\\arialbd.ttf" if bold else "C:\\Windows\\Fonts\\arial.ttf",
+            "C:\\Windows\\Fonts\\courbd.ttf" if bold else "C:\\Windows\\Fonts\\cour.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf" if bold else "/System/Library/Fonts/Supplemental/Arial.ttf",
+        ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, int(size))
+            except OSError:
+                continue
+    return ImageFont.load_default()
+
+
+def make_charcoal_desk(w, h):
+    tex_path = os.path.join("assets", "textures", "charcoal_desk_bg.jpg")
+    if os.path.exists(tex_path):
+        return Image.open(tex_path).convert("RGB").resize((w, h), RESAMPLE)
+    rng = np.random.default_rng(194401)
+    base = np.full((h, w, 3), PALETTE["charcoal"], dtype=np.float32)
+    yy, xx = np.ogrid[:h, :w]
+    grad = np.sqrt(((xx - w * 0.48) / (w * 0.72)) ** 2 + ((yy - h * 0.44) / (h * 0.72)) ** 2)
+    shade = (1.0 - np.clip(grad, 0.0, 1.2) * 0.32)[..., None]
+    noise = rng.normal(0.0, 6.2, (h, w, 1)).astype(np.float32)
+    arr = np.clip(base * shade + noise, 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGB")
+
+
+def make_paper_card(w, h, color_rgb, seed=194402, border=True, torn=False):
+    rng = np.random.default_rng(seed)
+    base = np.full((h, w, 3), color_rgb, dtype=np.float32)
+    # Subtle blotchy aging + fine paper grain
+    low_h, low_w = max(8, h // 24), max(8, w // 24)
+    blotch = rng.normal(0.0, 11.0, (low_h, low_w, 1)).astype(np.float32)
+    blotch_img = Image.fromarray(np.clip(blotch[..., 0] + 128, 0, 255).astype(np.uint8), "L").resize((w, h), BICUBIC)
+    blotch_arr = (np.asarray(blotch_img, dtype=np.float32) - 128.0)[..., None]
+    grain = rng.normal(0.0, 4.8, (h, w, 1)).astype(np.float32)
+    arr = np.clip(base + blotch_arr * 0.75 + grain, 0, 255).astype(np.uint8)
+    img = Image.fromarray(arr, "RGB").convert("RGBA")
+    if border:
+        d = ImageDraw.Draw(img)
+        d.rectangle([2, 2, w - 3, h - 3], outline=PALETTE["ink"] + (195,), width=3)
+    if torn:
+        mask = Image.new("L", (w, h), 255)
+        md = ImageDraw.Draw(mask)
+        step = 18
+        top_pts = [(0, 0), (w, 0)]
+        for x in range(w, -1, -step):
+            top_pts.append((x, int(rng.integers(0, 7))))
+        bot_pts = [(0, h), (w, h)]
+        for x in range(w, -1, -step):
+            bot_pts.append((x, h - int(rng.integers(0, 8))))
+        md.polygon(top_pts, fill=0)
+        md.polygon(bot_pts, fill=0)
+        img.putalpha(mask)
+    return img
+
+
+def make_dust_sheet(w, h):
+    ov_path = os.path.join("assets", "overlays", "dust_scratches.png")
+    if os.path.exists(ov_path):
+        im = Image.open(ov_path).convert("RGB").resize((w, h), RESAMPLE)
+        return np.asarray(im, dtype=np.float32)
+    rng = np.random.default_rng(194405)
+    img = Image.new("RGB", (w, h), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    for _ in range(420):
+        x = int(rng.integers(0, w))
+        y = int(rng.integers(0, h))
+        val = int(rng.integers(140, 240))
+        r = int(rng.integers(1, 3))
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=(val, val - 6, val - 16))
+    for _ in range(16):
+        x = int(rng.integers(0, w))
+        y0 = int(rng.integers(0, h // 4))
+        y1 = int(rng.integers(h // 2, h))
+        val = int(rng.integers(125, 225))
+        draw.line([(x, y0), (x + int(rng.integers(-4, 5)), y1)], fill=(val, val - 4, val - 12), width=1)
+    return np.asarray(img, dtype=np.float32)
+
+
+def make_vignette_mult(w, h, opacity=0.68):
+    ov_path = os.path.join("assets", "overlays", "vignette_black.png")
+    if os.path.exists(ov_path):
+        im = Image.open(ov_path).convert("L").resize((w, h), RESAMPLE)
+        alpha = np.asarray(im, dtype=np.float32) / 255.0
+        return (1.0 - alpha * opacity)[..., None].astype(np.float32)
+    yy, xx = np.ogrid[:h, :w]
+    cy, cx = h / 2.0, w / 2.0
+    dist = np.sqrt(((xx - cx) / (w * 0.60)) ** 2 + ((yy - cy) / (h * 0.60)) ** 2)
+    alpha = np.clip((dist - 0.34) / 0.96, 0.0, 1.0) ** 1.48
+    return (1.0 - alpha * opacity)[..., None].astype(np.float32)
+
+
+def apply_archival_treatment(img, target_w, target_h, trim_br=True, sepia=0.28, olive_grade=False, darken=0.0):
+    iw, ih = img.size
+    if trim_br:
+        img = img.crop((0, 0, max(1, int(iw * 0.945)), max(1, int(ih * 0.945))))
+        iw, ih = img.size
+    scale = max(target_w / iw, target_h / ih)
+    nw, nh = max(target_w, int(round(iw * scale))), max(target_h, int(round(ih * scale)))
+    resized = img.convert("RGB").resize((nw, nh), RESAMPLE)
+    left = (nw - target_w) // 2
+    top = (nh - target_h) // 2
+    cropped = resized.crop((left, top, left + target_w, top + target_h))
+
+    arr = np.asarray(cropped, dtype=np.float32)
+    lum = 0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]
+    # Lifted blacks (~8%) and balanced midtones
+    lum = 20.4 + lum * 0.86
+    sr = np.clip(lum * 1.09, 0, 255)
+    sg = np.clip(lum * 0.98, 0, 255)
+    sb = np.clip(lum * 0.83, 0, 255)
+    out = np.stack([
+        lum * (1.0 - sepia) + sr * sepia,
+        lum * (1.0 - sepia) + sg * sepia,
+        lum * (1.0 - sepia) + sb * sepia,
+    ], axis=-1)
+    if olive_grade:
+        olive = np.array(PALETTE["olive"], dtype=np.float32)
+        shadow_w = np.clip(1.0 - (lum / 220.0), 0.0, 1.0)[..., None] * 0.42
+        out = out * (1.0 - shadow_w) + olive * shadow_w
+    if darken > 0.0:
+        out = out * (1.0 - clamp(darken, 0.0, 0.92))
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
+
+
+def load_scene_raw(scene_id, scenes_dir=None):
+    base = scenes_dir or os.path.join("assets", "scenes")
+    for ext in (".png", ".jpg", ".jpeg", ".webp"):
+        path = os.path.join(base, f"{scene_id}{ext}")
+        if os.path.exists(path):
+            try:
+                return Image.open(path).convert("RGB"), True
+            except OSError:
+                break
+    return None, False
+
+
+def load_scene_image(scene_id, pw, ph, olive_grade=False, darken=0.0, scenes_dir=None):
+    raw, ok = load_scene_raw(scene_id, scenes_dir=scenes_dir)
+    if ok:
+        return apply_archival_treatment(raw, pw, ph, trim_br=True, sepia=0.28, olive_grade=olive_grade, darken=darken)
+    plate = make_paper_card(pw, ph, (74, 68, 60), seed=abs(hash(scene_id)) % 99999).convert("RGB")
+    draw = ImageDraw.Draw(plate)
+    font = load_font(max(24, pw // 14), bold=True, mono=True)
+    draw.text((pw // 2, ph // 2), f"ARCHIVAL PLATE {scene_id}", fill=PALETTE["bone"], anchor="mm", font=font)
+    return apply_archival_treatment(plate, pw, ph, trim_br=False, sepia=0.28, olive_grade=olive_grade, darken=darken)
+
+
+_SHADOW_CACHE = {}
+
+
+def paste_with_shadow(canvas, rgba_img, cx, cy, angle_deg=0.0, shadow_offset=(8, 12), shadow_alpha=125, cache_key=None):
+    if cache_key is not None and cache_key in _SHADOW_CACHE:
+        rot, shadow, pad = _SHADOW_CACHE[cache_key]
+    else:
+        rot = rgba_img.rotate(angle_deg, resample=BICUBIC, expand=True)
+        pad = 22
+        sw, sh = rot.width + pad * 2, rot.height + pad * 2
+        alpha = rot.split()[-1]
+        shadow = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        sh_fill = Image.new("RGBA", rot.size, (8, 7, 6, shadow_alpha))
+        shadow.paste(sh_fill, (pad, pad), alpha)
+        shadow = shadow.filter(ImageFilter.GaussianBlur(9))
+        if cache_key is not None:
+            _SHADOW_CACHE[cache_key] = (rot, shadow, pad)
+    px = int(cx - rot.width // 2)
+    py = int(cy - rot.height // 2)
+    # Composite strictly inside the local bounding region (avoids full 1080x1920 RGBA copies!)
+    bx0 = max(0, min(px, px - pad + shadow_offset[0]))
+    by0 = max(0, min(py, py - pad + shadow_offset[1]))
+    bx1 = min(canvas.width, max(px + rot.width, px - pad + shadow_offset[0] + shadow.width))
+    by1 = min(canvas.height, max(py + rot.height, py - pad + shadow_offset[1] + shadow.height))
+    if bx1 <= bx0 or by1 <= by0:
+        return
+    region = canvas.crop((bx0, by0, bx1, by1)).convert("RGBA")
+    region.alpha_composite(shadow, (px - pad + shadow_offset[0] - bx0, py - pad + shadow_offset[1] - by0))
+    region.alpha_composite(rot, (px - bx0, py - by0))
+    canvas.paste(region.convert("RGB"), (bx0, by0))
+
+
+def draw_push_pin(draw, cx, cy, r=13):
+    draw.ellipse([cx - r + 2, cy - r + 5, cx + r + 2, cy + r + 5], fill=(12, 10, 9))
+    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=PALETTE["red"], outline=(96, 18, 20), width=2)
+    draw.ellipse([cx - r // 2, cy - r // 2, cx - r // 6, cy - r // 6], fill=(238, 126, 122))
+
+
+def draw_tape_strip(rgba_frame, cx, cy, w=118, h=30, angle_deg=18.0):
+    tape = Image.new("RGBA", (w, h), PALETTE["tape"] + (192,))
+    td = ImageDraw.Draw(tape)
+    td.rectangle([0, 0, w - 1, h - 1], outline=(160, 142, 110, 160), width=1)
+    rot = tape.rotate(angle_deg, resample=BICUBIC, expand=True)
+    rgba_frame.alpha_composite(rot, (int(cx - rot.width // 2), int(cy - rot.height // 2)))
+
+
+def wrap_lines(draw, text, font, max_w):
+    words = text.split()
+    lines, cur = [], ""
+    for w in words:
+        test = f"{cur} {w}".strip()
+        if draw.textlength(test, font=font) <= max_w or not cur:
+            cur = test
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def build_polaroid_rgba(photo, caption, font_cap, dim_alpha=0.0, add_tape=True):
+    pw, ph = photo.size
+    pad = max(14, int(pw * 0.044))
+    bot = max(56, int(pw * 0.125))
+    fw, fh = pw + pad * 2, ph + pad + bot
+    frame = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(frame)
+    fd.rectangle([0, 0, fw - 1, fh - 1], fill=PALETTE["polaroid"] + (255,), outline=(58, 45, 34, 170), width=3)
+    frame.paste(photo.convert("RGBA"), (pad, pad))
+    fd.rectangle([pad, pad, pad + pw - 1, pad + ph - 1], outline=(58, 45, 34, 90), width=2)
+    if dim_alpha > 0.01:
+        overlay = Image.new("RGBA", (pw, ph), (18, 16, 14, int(255 * clamp(dim_alpha, 0.0, 0.72))))
+        frame.alpha_composite(overlay, (pad, pad))
+    if caption:
+        fd.text((fw // 2, fh - bot // 2), caption, fill=PALETTE["ink"] + (255,), anchor="mm", font=font_cap)
+    if add_tape:
+        draw_tape_strip(frame, fw // 2, 16, w=max(92, int(pw * 0.22)), h=26, angle_deg=-3.5)
+    return frame
+
+
+def draw_stamp(canvas, text, cx, cy, angle_deg, progress, font_stamp):
+    if progress <= 0.01 or not text:
+        return
+    p = clamp(progress, 0.0, 1.0)
+    scale = 1.95 - 0.95 * (p / 0.34) if p < 0.34 else 1.0
+    alpha = int(238 * clamp(p * 3.0, 0.0, 1.0))
+    tmp = Image.new("RGBA", (720, 170), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tmp)
+    bbox = td.textbbox((0, 0), text, font=font_stamp)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    bw, bh = tw + 62, th + 40
+    x0, y0 = (720 - bw) // 2, (170 - bh) // 2
+    td.rectangle([x0, y0, x0 + bw, y0 + bh], outline=PALETTE["red"] + (alpha,), width=8)
+    td.rectangle([x0 + 11, y0 + 11, x0 + bw - 11, y0 + bh - 11], outline=PALETTE["red"] + (alpha,), width=2)
+    td.text((360, 85), text, fill=PALETTE["red"] + (alpha,), anchor="mm", font=font_stamp)
+    # Distressed ink flecks punched through alpha channel
+    rng = np.random.default_rng(sum(ord(c) for c in text) + 91)
+    arr = np.asarray(tmp, dtype=np.uint8).copy()
+    speck = rng.random((170, 720)) < 0.14
+    arr[speck, 3] = (arr[speck, 3].astype(np.float32) * 0.32).astype(np.uint8)
+    tmp = Image.fromarray(arr, "RGBA")
+    scaled = tmp.resize((max(1, int(720 * scale)), max(1, int(170 * scale))), RESAMPLE)
+    rotated = scaled.rotate(angle_deg, resample=BICUBIC, expand=True)
+    canvas.paste(rotated, (int(cx - rotated.width // 2), int(cy - rotated.height // 2)), rotated)
+
+
+def draw_red_tag(draw, text, cx, cy, font, bg=None):
+    if not text:
+        return
+    bg = bg or PALETTE["orange_tag"]
+    tw = draw.textlength(text, font=font) + 46
+    draw.rectangle([cx - tw // 2, cy - 28, cx + tw // 2, cy + 28], fill=bg)
+    draw.rectangle([cx - tw // 2 + 4, cy - 24, cx + tw // 2 - 4, cy + 24], outline=PALETTE["bone"], width=1)
+    draw.text((cx, cy), text, fill=PALETTE["bone"], anchor="mm", font=font)
+
+
+def draw_highlighter_bar(canvas, x0, y0, x1, y1, progress):
+    p = ease_out_cubic(progress)
+    if p <= 0.01:
+        return
+    cur_x1 = int(x0 + (x1 - x0) * p)
+    if cur_x1 <= x0 + 2:
+        return
+    ov = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.rectangle([x0, y0, cur_x1, y1], fill=PALETTE["red"] + (165,))
+    canvas.paste(Image.alpha_composite(canvas.convert("RGBA"), ov).convert("RGB"))
+
+
+def draw_dashed_path(draw, points, progress, color, width=6, dash=18, gap=12):
+    if len(points) < 2 or progress <= 0.01:
+        return
+    segs = []
+    total_len = 0.0
+    for i in range(len(points) - 1):
+        x0, y0 = points[i]
+        x1, y1 = points[i + 1]
+        d = math.hypot(x1 - x0, y1 - y0)
+        segs.append((x0, y0, x1, y1, d))
+        total_len += d
+    max_d = total_len * clamp(progress, 0.0, 1.0)
+    dist_acc = 0.0
+    for x0, y0, x1, y1, d in segs:
+        if d <= 0:
+            continue
+        pos = 0.0
+        while pos < d and dist_acc + pos < max_d:
+            end_pos = min(pos + dash, d, max_d - dist_acc)
+            t0, t1 = pos / d, end_pos / d
+            ax, ay = x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0
+            bx, by = x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1
+            draw.line([(ax, ay), (bx, by)], fill=color, width=width)
+            pos += dash + gap
+        dist_acc += d
+
+
+def synthesize_ambient_bed(out_wav, duration, shot_starts, shot_types, sr=48000, profile="vintage_mystery"):
+    """Synthesize a story-matched subtle ambient bed (NO rain-like white-noise hiss on modern stories)."""
+    n = max(sr, int(math.ceil(duration * sr)))
+    t = np.arange(n, dtype=np.float32) / float(sr)
+    if profile == "none":
+        sig = np.zeros(n, dtype=np.float32)
+    elif profile == "tech_thriller":
+        # Clean modern sub-pulse (41.2 Hz E1 + 61.7 Hz B1 gentle pulse, ZERO hiss, ZERO vinyl crackle!)
+        pulse = 0.72 + 0.28 * np.sin(2.0 * np.pi * 0.42 * t)
+        sig = (0.024 * np.sin(2.0 * np.pi * 41.20 * t) + 0.011 * np.sin(2.0 * np.pi * 61.74 * t)) * pulse
+        for st, tr in zip(shot_starts[1:], shot_types[1:]):
+            idx = int(st * sr)
+            slen = min(int(0.28 * sr), n - idx)
+            if slen > 8:
+                lt = np.arange(slen, dtype=np.float32) / float(sr)
+                if tr == "flash":
+                    freq = np.linspace(140.0, 40.0, slen)
+                    phase = 2.0 * np.pi * np.cumsum(freq) / float(sr)
+                    sig[idx:idx + slen] += (0.09 * np.sin(phase) * np.exp(-lt / 0.09)).astype(np.float32)
+                elif tr == "dip":
+                    freq = np.linspace(82.0, 32.0, slen)
+                    phase = 2.0 * np.pi * np.cumsum(freq) / float(sr)
+                    sig[idx:idx + slen] += (0.08 * np.sin(phase) * np.exp(-lt / 0.14)).astype(np.float32)
+                else:
+                    freq = np.linspace(98.0, 46.0, slen)
+                    phase = 2.0 * np.pi * np.cumsum(freq) / float(sr)
+                    sig[idx:idx + slen] += (0.055 * np.sin(phase) * np.exp(-lt / 0.075)).astype(np.float32)
+    elif profile == "corporate_legal":
+        # Ultra-clean restrained dark tone (ZERO hiss, ZERO crackle)
+        sig = 0.016 * np.sin(2.0 * np.pi * 49.0 * t) * (0.85 + 0.15 * np.sin(2.0 * np.pi * 0.15 * t))
+        for st, tr in zip(shot_starts[1:], shot_types[1:]):
+            idx = int(st * sr)
+            slen = min(int(0.22 * sr), n - idx)
+            if slen > 8:
+                lt = np.arange(slen, dtype=np.float32) / float(sr)
+                sig[idx:idx + slen] += (0.06 * np.sin(2.0 * np.pi * 68.0 * lt) * np.exp(-lt / 0.07)).astype(np.float32)
+    else:
+        # vintage_mystery: warm archival drone + ultra-sparse soft crackle (NO constant rain hiss!)
+        lfo = 0.85 + 0.15 * np.sin(2.0 * np.pi * 0.09 * t)
+        sig = (0.028 * np.sin(2.0 * np.pi * 36.71 * t) + 0.018 * np.sin(2.0 * np.pi * 55.0 * t)) * lfo
+        rng = np.random.default_rng(194499)
+        cursor = 0.55
+        while cursor < duration - 0.2:
+            idx = int(cursor * sr)
+            plen = min(int(0.006 * sr), n - idx)
+            if plen > 4:
+                burst = rng.normal(0.0, 0.009, plen) * np.exp(-np.arange(plen) / (plen * 0.22))
+                sig[idx:idx + plen] += burst.astype(np.float32)
+            cursor += float(rng.uniform(0.95, 2.20))
+        for st, tr in zip(shot_starts[1:], shot_types[1:]):
+            idx = int(st * sr)
+            if tr == "flash":
+                slen = min(int(0.30 * sr), n - idx)
+                if slen > 8:
+                    lt = np.arange(slen, dtype=np.float32) / float(sr)
+                    shutter = rng.normal(0.0, 0.055, slen) * np.exp(-lt / 0.028)
+                    boom = 0.10 * np.sin(2.0 * np.pi * 52.0 * lt) * np.exp(-lt / 0.12)
+                    sig[idx:idx + slen] += (shutter + boom).astype(np.float32)
+            elif tr == "dip":
+                slen = min(int(0.45 * sr), n - idx)
+                if slen > 8:
+                    lt = np.arange(slen, dtype=np.float32) / float(sr)
+                    freq = np.linspace(90.0, 32.0, slen)
+                    phase = 2.0 * np.pi * np.cumsum(freq) / float(sr)
+                    sig[idx:idx + slen] += (0.09 * np.sin(phase) * np.exp(-lt / 0.16)).astype(np.float32)
+            else:
+                slen = min(int(0.22 * sr), n - idx)
+                if slen > 8:
+                    lt = np.arange(slen, dtype=np.float32) / float(sr)
+                    freq = np.linspace(112.0, 38.0, slen)
+                    phase = 2.0 * np.pi * np.cumsum(freq) / float(sr)
+                    whoosh = rng.normal(0.0, 0.018, slen) * np.sin(np.pi * lt / max(0.01, lt[-1]))
+                    sig[idx:idx + slen] += (0.07 * np.sin(phase) * np.exp(-lt / 0.08) + whoosh).astype(np.float32)
+    fade = np.minimum(1.0, np.minimum(t / 1.1, (duration - t) / 1.4))
+    sig = np.clip(sig * np.clip(fade, 0.0, 1.0), -0.95, 0.95)
+    pcm = (sig * 32767.0).astype(np.int16)
+    stereo = np.column_stack((pcm, pcm)).ravel()
+    with wave.open(out_wav, "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(stereo.tobytes())
+
+
+def _fmt_srt_ts(seconds):
+    ms = max(0, int(round(seconds * 1000.0)))
+    h = ms // 3600000
+    m = (ms // 60000) % 60
+    s = (ms // 1000) % 60
+    rem = ms % 1000
+    return f"{h:02d}:{m:02d}:{s:02d},{rem:03d}"
+
+
+def export_srt(shots, out_srt):
+    cues = []
+    for sh in shots:
+        if sh.get("captions"):
+            for ct0, ct1, ctxt in sh["captions"]:
+                txt = str(ctxt).strip()
+                if txt:
+                    cues.append((float(ct0), float(ct1), txt))
+        else:
+            txt = str(sh.get("subtitle", "")).strip()
+            if txt:
+                cues.append((float(sh["t0"]), float(sh["t1"]), txt))
+    os.makedirs(os.path.dirname(out_srt) or ".", exist_ok=True)
+    lines = []
+    for idx, (t0, t1, txt) in enumerate(cues, 1):
+        lines.extend([str(idx), f"{_fmt_srt_ts(t0)} --> {_fmt_srt_ts(max(t0 + 0.1, t1))}", txt, ""])
+    with open(out_srt, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
+    return len(cues)
+
+
+def export_sfx_cues(shots, duration, out_json, profile="vintage_mystery"):
+    """Export sfx_cues.json compatible with .agents/skills/cinematic-film/scripts/build_sfx.py.
+
+    Honors optional per-shot "sfx" lists in shots.json:
+      "sfx": [{"type": "ticks", "at": 0.4, "gain": 0.45}, {"type": "heartbeat", "at": "beat", "gain": 0.55}]
+    """
+    cues = []
+    for idx, sh in enumerate(shots):
+        t0, t1 = float(sh["t0"]), float(sh["t1"])
+        beat_rel = float(sh.get("beat", (t1 - t0) * 0.52))
+        beat_t = t0 + beat_rel
+        mod = sh.get("module", "polaroid")
+        tr = sh.get("transition", "whip")
+        if sh.get("sfx"):
+            # Custom story-specific cues defined in shots.json
+            for item in sh["sfx"]:
+                at = item.get("at", 0.08)
+                ct = beat_t if at == "beat" else (t1 - 0.25 if at == "end" else t0 + float(at))
+                entry = {"type": item["type"], "t": round(max(0.0, min(duration - 0.05, ct)), 3), "gain": float(item.get("gain", 0.5))}
+                if "dur" in item:
+                    entry["dur"] = float(item["dur"])
+                cues.append(entry)
+        else:
+            if mod == "title":
+                cues.append({"type": "boom", "t": round(t0 + 0.05, 3), "gain": 0.55})
+            elif mod in ("polaroid", "character", "quote"):
+                cues.append({"type": "pop", "t": round(t0 + 0.08, 3), "gain": 0.42})
+            elif mod in ("newspaper", "document", "explainer"):
+                cues.append({"type": "slide", "t": round(t0 + 0.06, 3), "gain": 0.36})
+            elif mod == "map":
+                cues.append({"type": "whoosh", "t": round(t0 + 0.15, 3), "gain": 0.38})
+                cues.append({"type": "pop", "t": round(min(t1 - 0.1, beat_t), 3), "gain": 0.45})
+            elif mod == "board":
+                cues.append({"type": "slide", "t": round(t0 + 0.1, 3), "gain": 0.36})
+            elif mod == "outro":
+                cues.append({"type": "impact", "t": round(t0 + 0.05, 3), "gain": 0.5})
+            if sh.get("stamp"):
+                cues.append({"type": "stamp", "t": round(min(t1 - 0.1, beat_t), 3), "gain": 0.58})
+            if mod in ("newspaper", "explainer"):
+                cues.append({"type": "marker", "t": round(min(t1 - 0.1, beat_t), 3), "gain": 0.44})
+        if idx < len(shots) - 1 and not sh.get("no_auto_transition_sfx"):
+            if tr == "flash":
+                cues.append({"type": "click", "t": round(max(0.0, t1 - 0.22), 3), "gain": 0.52})
+                cues.append({"type": "impact", "t": round(max(0.0, t1 - 0.12), 3), "gain": 0.38})
+            elif tr == "dip":
+                cues.append({"type": "drop", "t": round(max(0.0, t1 - 0.4), 3), "gain": 0.40})
+            else:
+                cues.append({"type": "whoosh", "t": round(max(0.0, t1 - 0.26), 3), "gain": 0.32})
+    cues.sort(key=lambda c: c["t"])
+    # IMPORTANT: Only vintage_mystery gets subtle room_tone; modern tech/legal stories stay hiss-free!
+    rt = [[0.0, round(duration, 3)]] if profile == "vintage_mystery" else []
+    payload = {"duration": round(duration, 3), "profile": profile, "cues": cues, "room_tone": rt}
+    os.makedirs(os.path.dirname(out_json) or ".", exist_ok=True)
+    with open(out_json, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2)
+    return len(cues)
+
+
+def measure_loudnorm(audio_a, audio_b, filter_pre, target_lufs=-15.0):
+    import re
+    cmd = [
+        "ffmpeg", "-v", "info", "-y",
+        "-i", audio_a, "-i", audio_b,
+        "-filter_complex", f"{filter_pre},loudnorm=I={target_lufs}:TP=-1.5:LRA=11:print_format=json",
+        "-f", "null", "-",
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", res.stderr or "", re.S)
+    if not m:
+        return None
+    return json.loads(m.group(0))
+
+
+def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues_out=None,
+                probe_times=None, strip_spec=None, sfx_wav=None, no_subs=False, loudnorm=False,
+                scenes_dir=None, masthead_default="THE HIMALAYAN ARCHIVE", sfx_profile="vintage_mystery"):
+    w, h = (1080, 1920) if mode == "9:16" else (1280, 720)
+    is_vert = mode == "9:16"
+    scenes_dir = scenes_dir or os.path.join("assets", "scenes")
+    os.makedirs(os.path.dirname(out_mp4) or ".", exist_ok=True)
+    duration = probe_audio_duration(audio_path)
+    with open(shots_path, "r", encoding="utf-8") as fh:
+        shots = json.load(fh)
+    if not shots:
+        raise ValueError("shots.json must contain at least one shot.")
+
+    raw_total = max(float(s["t1"]) for s in shots)
+    t_scale = duration / raw_total if raw_total > 0 else 1.0
+    for s in shots:
+        s["t0"] = float(s["t0"]) * t_scale
+        s["t1"] = float(s["t1"]) * t_scale
+        s["beat"] = float(s.get("beat", (s["t1"] - s["t0"]) * 0.52)) * t_scale
+        if "captions" in s:
+            s["captions"] = [[float(c[0]) * t_scale, float(c[1]) * t_scale, c[2]] for c in s["captions"]]
+
+    if srt_out:
+        n_srt = export_srt(shots, srt_out)
+        print(f"Exported SRT ({n_srt} cues) to {srt_out}", flush=True)
+    if cues_out:
+        n_cues = export_sfx_cues(shots, duration, cues_out, profile=sfx_profile)
+        print(f"Exported SFX cues ({n_cues} cues, profile={sfx_profile}) to {cues_out}", flush=True)
+    if (srt_out or cues_out) and not probe_times and not strip_spec and not out_mp4:
+        return
+
+    # Safe zone center for 9:16: x in [60, 960] => center 510; y in [220, 1600]
+    cx_safe = 510 if is_vert else w // 2
+    safe_w = 840 if is_vert else w - 220
+
+    desk = make_charcoal_desk(w, h)
+    dust = make_dust_sheet(w + 180, h + 180)
+    dust_scaled = (dust * 0.055).astype(np.float32)
+    vig_mult = make_vignette_mult(w, h, opacity=0.68)
+    frame_buf = np.empty((h, w, 3), dtype=np.float32)
+    BILINEAR = Image.Resampling.BILINEAR if hasattr(Image, "Resampling") else Image.BILINEAR
+    _SHADOW_CACHE.clear()
+
+    pw_card, ph_card = (720, 520) if is_vert else (520, 380)
+    mini_w, mini_h = (290, 210) if is_vert else (240, 175)
+
+    # Preload archival backgrounds & polaroid photos
+    bg_photos = {}
+    card_photos = {}
+    mini_photos = {}
+    for s in shots:
+        sid = s["id"]
+        mod = s.get("module", "polaroid")
+        if mod in ("title", "photo_full", "map", "explainer", "document", "timeline", "outro"):
+            darken = 0.42 if mod == "title" else 0.58 if mod in ("timeline", "document", "explainer", "outro") else 0.24 if mod == "photo_full" else 0.16
+            bg_photos[sid] = load_scene_image(sid, w, h, olive_grade=(mod == "newspaper"), darken=darken, scenes_dir=scenes_dir)
+        elif mod == "newspaper":
+            bg_photos[sid] = load_scene_image(sid, w, h, olive_grade=True, darken=0.52, scenes_dir=scenes_dir)
+            card_photos[sid] = load_scene_image(sid, 640 if is_vert else 420, 340 if is_vert else 230, olive_grade=True, scenes_dir=scenes_dir)
+        elif mod == "board":
+            bg_photos[sid] = load_scene_image(sid, w, h, darken=0.45, scenes_dir=scenes_dir)
+        card_photos.setdefault(sid, load_scene_image(sid, pw_card, ph_card, scenes_dir=scenes_dir))
+        mini_photos[sid] = load_scene_image(sid, mini_w, mini_h, scenes_dir=scenes_dir)
+
+    # Paper cards (cached once outside the frame loop for fast rendering)
+    kraft_card = make_paper_card(820 if is_vert else 460, 360 if is_vert else 370, PALETTE["kraft"], seed=194211)
+    parch_card = make_paper_card(820 if is_vert else 480, 400 if is_vert else 400, PALETTE["parchment"], seed=194212)
+    doc_panel = make_paper_card(840 if is_vert else 760, 740 if is_vert else 460, PALETTE["parchment"], seed=194213, torn=True)
+    news_panel = make_paper_card(860 if is_vert else 880, 960 if is_vert else 560, PALETTE["newsprint"], seed=194214, torn=True)
+    expl_panel = make_paper_card(840 if is_vert else 800, 620 if is_vert else 430, PALETTE["parchment"], seed=194215, torn=True)
+    map_lbl_card = make_paper_card(800 if is_vert else 540, 190 if is_vert else 140, PALETTE["kraft"], seed=194288)
+    board_qcard = make_paper_card(350 if is_vert else 290, 210 if is_vert else 175, PALETTE["parchment"], seed=194299)
+    outro_sum_card = make_paper_card(780 if is_vert else 640, 290 if is_vert else 200, PALETTE["kraft"], seed=194277)
+
+    # Smooth vertical dark gradient scrim for photo_full lower editorial text
+    scrim_y = np.linspace(0.0, 1.0, h, dtype=np.float32)
+    scrim_a = np.clip((scrim_y - 0.44) / 0.34, 0.0, 1.0) ** 1.25 * 190.0
+    scrim_rgba = np.zeros((h, w, 4), dtype=np.uint8)
+    scrim_rgba[..., 0] = 16
+    scrim_rgba[..., 1] = 15
+    scrim_rgba[..., 2] = 13
+    scrim_rgba[..., 3] = scrim_a[:, None].astype(np.uint8)
+    full_scrim = Image.fromarray(scrim_rgba, "RGBA")
+
+    # Subtle top gradient for legibility of top case-tag on full-frame photos
+    top_a = np.clip((0.24 - scrim_y) / 0.24, 0.0, 1.0) ** 1.3 * 120.0
+    top_rgba = np.zeros((h, w, 4), dtype=np.uint8)
+    top_rgba[..., 0] = 16
+    top_rgba[..., 1] = 15
+    top_rgba[..., 2] = 13
+    top_rgba[..., 3] = top_a[:, None].astype(np.uint8)
+    full_top_scrim = Image.fromarray(top_rgba, "RGBA")
+    full_combo_scrim = Image.alpha_composite(full_scrim, full_top_scrim)
+
+    # Fonts (Georgia / Courier New Bold / Arial)
+    font_hero = load_font(92 if is_vert else 66, bold=True, serif=True)
+    font_big = load_font(64 if is_vert else 46, bold=True, serif=True)
+    font_head = load_font(48 if is_vert else 36, bold=True, serif=True)
+    font_quote = load_font(34 if is_vert else 26, bold=True, serif=True)
+    font_mono = load_font(28 if is_vert else 22, bold=True, mono=True)
+    font_mono_sm = load_font(22 if is_vert else 17, bold=True, mono=True)
+    font_sub = load_font(30 if is_vert else 22, bold=False, serif=False)
+    font_stamp = load_font(38 if is_vert else 28, bold=True, mono=True)
+    font_mast = load_font(44 if is_vert else 34, bold=True, serif=True)
+    font_qmark = load_font(120 if is_vert else 92, bold=True, serif=True)
+
+    bed_wav = os.path.join(os.path.dirname(out_mp4) or ".", "ambient_bed.wav")
+    if not (sfx_wav and os.path.exists(sfx_wav)):
+        synthesize_ambient_bed(bed_wav, duration, [s["t0"] for s in shots], [s.get("transition", "whip") for s in shots], profile=sfx_profile)
+
+    total_frames = int(round(duration * FPS))
+    qa_indices = {
+        int(total_frames * 0.10): "qa_frame_01.png",
+        int(total_frames * 0.35): "qa_frame_02.png",
+        int(total_frames * 0.57): "qa_frame_03.png",
+        int(total_frames * 0.92): "qa_frame_04.png",
+        int(total_frames * 0.992): "qa_frame_05.png",
+    }
+
+    # Optional probe / contact-strip mode (renders stills only, no full MP4 encode)
+    probe_only = bool(probe_times or strip_spec)
+    bed_input = sfx_wav if (sfx_wav and os.path.exists(sfx_wav)) else bed_wav
+    if not probe_only and bed_input == bed_wav:
+        pass
+
+    bed_gain = "0.42" if (sfx_wav and os.path.exists(sfx_wav)) else "0.75"
+    audio_filter = f"[1:a]volume=1.0[vo];[2:a]volume={bed_gain}[bed];[vo][bed]amix=inputs=2:duration=first:normalize=0[aout]"
+    if not probe_only and loudnorm:
+        stats = measure_loudnorm(
+            audio_path,
+            bed_input,
+            f"[0:a]volume=1.0[vo];[1:a]volume={bed_gain}[bed];[vo][bed]amix=inputs=2:duration=first:normalize=0",
+            target_lufs=-15.0,
+        )
+        if stats:
+            ln = (
+                f"loudnorm=I=-15.0:TP=-1.5:LRA=11:"
+                f"measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
+                f"measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:"
+                f"offset={stats['target_offset']}:linear=true,aresample=48000"
+            )
+            audio_filter = f"[1:a]volume=1.0[vo];[2:a]volume={bed_gain}[bed];[vo][bed]amix=inputs=2:duration=first:normalize=0,{ln}[aout]"
+            print(f"Loudnorm pass-1 measured {stats['input_i']} LUFS -> normalizing to -15.0 LUFS / -1.5 dBTP", flush=True)
+
+    # Keep ffmpeg stderr in a log file (avoids pipe buffer deadlock on long renders!)
+    proc = None
+    ffmpeg_log_fh = None
+    ffmpeg_log_path = os.path.join(os.path.dirname(out_mp4) or ".", "ffmpeg_render.log")
+    if not probe_only:
+        ffmpeg_log_fh = open(ffmpeg_log_path, "wb")
+        cmd = [
+            "ffmpeg", "-y",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-",
+            "-i", audio_path,
+            "-i", bed_input,
+            "-filter_complex", audio_filter,
+            "-map", "0:v:0", "-map", "[aout]",
+            "-c:v", "libx264", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest",
+            out_mp4,
+        ]
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=ffmpeg_log_fh, stdout=subprocess.DEVNULL)
+
+    shot_idx = 0
+    if probe_only:
+        pdir = os.path.join(os.path.dirname(out_mp4) or ".", "probe")
+        os.makedirs(pdir, exist_ok=True)
+        target_frame_map = {}
+        if probe_times:
+            for ts in [float(x) for x in probe_times.split(",") if x.strip()]:
+                fi = max(0, min(total_frames - 1, int(round(ts * FPS))))
+                target_frame_map[fi] = f"t{ts:07.2f}.png"
+        strip_frames_idx = []
+        strip_meta = None
+        if strip_spec:
+            s0_s, s1_s, n_s = strip_spec.split(":")
+            s0, s1, n_st = float(s0_s), float(s1_s), max(2, int(n_s))
+            strip_frames_idx = [max(0, min(total_frames - 1, int(round((s0 + (s1 - s0) * i / (n_st - 1)) * FPS)))) for i in range(n_st)]
+            strip_meta = (s0, s1, n_st)
+        needed = sorted(set(target_frame_map.keys()) | set(strip_frames_idx))
+        frame_iter = needed
+        strip_imgs = {}
+    else:
+        frame_iter = range(total_frames)
+        target_frame_map = {}
+        strip_frames_idx = []
+        strip_meta = None
+        strip_imgs = {}
+
+    # Pre-cache static drop-shadow composites for expensive rotated cards per shot
+    static_scene_cache = {}
+    prev_shot_id = None
+
+    try:
+        for f in frame_iter:
+            t_sec = f / float(FPS)
+            shot_idx = 0 if probe_only else shot_idx
+            while shot_idx < len(shots) - 1 and t_sec >= shots[shot_idx]["t1"]:
+                shot_idx += 1
+            if not probe_only and f > 0 and f % 240 == 0:
+                print(f"Progress: {f}/{total_frames} frames ({100.0 * f / total_frames:.1f}%)", flush=True)
+            sh = shots[shot_idx]
+            sid = sh["id"]
+            mod = sh.get("module", "polaroid")
+            layout = sh.get("layout", "100%")
+            local_t = t_sec - sh["t0"]
+            dur = max(0.1, sh["t1"] - sh["t0"])
+            u = clamp(local_t / dur, 0.0, 1.0)
+            beat_p = ease_out_cubic((local_t - sh["beat"]) / 0.35) if local_t >= sh["beat"] else 0.0
+            in_p = ease_out_cubic(local_t / 0.45)
+
+            tilt = -2.1 if shot_idx % 2 == 0 else 2.1
+
+            # --- MODULE COMPOSITION ---
+            if mod == "title":
+                scene = bg_photos[sid].copy()
+                draw = ImageDraw.Draw(scene)
+                draw_red_tag(draw, sh.get("tag", "CASE FILE: 1942"), cx_safe, int(h * 0.30), font_mono)
+                head_lines = wrap_lines(draw, sh.get("headline", ""), font_hero, safe_w)
+                hy = int(h * 0.41)
+                for li, ln in enumerate(head_lines[:2]):
+                    draw.text((cx_safe, hy + li * 98), ln, fill=PALETTE["gold"], anchor="mm", font=font_hero)
+                uy = hy + (len(head_lines[:2]) * 56) + 18
+                uw = int((safe_w * 0.72) * ease_out_cubic(u * 2.2))
+                draw.rectangle([cx_safe - uw // 2, uy, cx_safe + uw // 2, uy + 10], fill=PALETTE["red"])
+                draw.text((cx_safe, uy + 58), sh.get("subline", ""), fill=PALETTE["bone"], anchor="mm", font=font_mono)
+                if sh.get("stamp"):
+                    draw_stamp(scene, sh["stamp"], cx_safe, uy + 170, -6.5, beat_p, font_stamp)
+
+            elif mod == "photo_full":
+                scene = Image.alpha_composite(bg_photos[sid].convert("RGBA"), full_combo_scrim).convert("RGB")
+                draw = ImageDraw.Draw(scene)
+                draw_red_tag(draw, sh.get("tag", ""), cx_safe, int(h * 0.16) if is_vert else 88, font_mono_sm, bg=PALETTE["orange_tag"])
+                head_lines = wrap_lines(draw, sh.get("headline", ""), font_big, safe_w)
+                hy = int(h * 0.62) if is_vert else int(h * 0.68)
+                for li, ln in enumerate(head_lines[:2]):
+                    draw.text((cx_safe + 3, hy + li * 70 + 3), ln, fill=(12, 10, 9), anchor="mm", font=font_big)
+                    draw.text((cx_safe, hy + li * 70), ln, fill=PALETTE["gold"], anchor="mm", font=font_big)
+                uy = hy + (len(head_lines[:2]) - 1) * 70 + 48
+                uw = int((safe_w * 0.55) * max(0.15, beat_p if sh["beat"] < dur * 0.8 else in_p))
+                draw.rectangle([cx_safe - uw // 2, uy, cx_safe + uw // 2, uy + 7], fill=PALETTE["red"])
+                draw.text((cx_safe, uy + 40), sh.get("subline", ""), fill=PALETTE["bone"], anchor="mm", font=font_mono)
+                if sh.get("stamp"):
+                    draw_stamp(scene, sh["stamp"], cx_safe, int(h * 0.44), -8.0, beat_p, font_stamp)
+
+            elif mod in ("polaroid", "character"):
+                scene = desk.copy()
+                # Faint split orientation: 60/40 photo top, 40/60 card top
+                flipped = (layout == "40/60")
+                if is_vert:
+                    p_cy = int(h * (0.60 if flipped else 0.34))
+                    c_cy = int(h * (0.31 if flipped else 0.60))
+                    p_cx = c_cx = cx_safe
+                else:
+                    p_cx = int(w * (0.69 if flipped else 0.31))
+                    c_cx = int(w * (0.29 if flipped else 0.71))
+                    p_cy = c_cy = h // 2
+                pol = build_polaroid_rgba(card_photos[sid], sh.get("tag", ""), font_mono_sm, dim_alpha=0.0)
+                paste_with_shadow(scene, pol, p_cx, p_cy, angle_deg=tilt, cache_key=(sid, "pol", round(tilt, 1)))
+                card_img = parch_card if mod == "character" else kraft_card
+                paste_with_shadow(scene, card_img, c_cx, c_cy, angle_deg=-tilt * 0.6, cache_key=(mod, "card", round(-tilt * 0.6, 1)))
+                draw = ImageDraw.Draw(scene)
+                if mod == "character":
+                    draw_red_tag(draw, sh.get("subject_tag", "DOSSIER SUBJECT"), c_cx, c_cy - 135, font_mono_sm, bg=PALETTE["red"])
+                    draw_push_pin(draw, c_cx, c_cy - 178, r=12)
+                head_lines = wrap_lines(draw, sh.get("headline", ""), font_head, card_img.width - 70)
+                hy = c_cy - (42 if len(head_lines) == 1 else 68)
+                for li, ln in enumerate(head_lines[:2]):
+                    draw.text((c_cx, hy + li * 54), ln, fill=PALETTE["ink"], anchor="mm", font=font_head)
+                draw.line([(c_cx - 220, c_cy + 14), (c_cx + 220, c_cy + 14)], fill=PALETTE["string_red"], width=3)
+                sub_lines = wrap_lines(draw, sh.get("subline", ""), font_mono, card_img.width - 70)
+                for li, ln in enumerate(sub_lines[:2]):
+                    draw.text((c_cx, c_cy + 58 + li * 34), ln, fill=PALETTE["ink"], anchor="mm", font=font_mono)
+                if sh.get("stamp"):
+                    draw_stamp(scene, sh["stamp"], c_cx + 60, c_cy + 115, -8.5, beat_p, font_stamp)
+
+            elif mod == "quote":
+                scene = desk.copy()
+                flipped = (layout == "40/60")
+                if is_vert:
+                    c_cy = int(h * (0.31 if flipped else 0.59))
+                    p_cy = int(h * (0.60 if flipped else 0.34))
+                    p_cx = c_cx = cx_safe
+                else:
+                    c_cx = int(w * (0.30 if flipped else 0.70))
+                    p_cx = int(w * (0.70 if flipped else 0.30))
+                    p_cy = c_cy = h // 2
+                pol = build_polaroid_rgba(card_photos[sid], sh.get("tag", ""), font_mono_sm, dim_alpha=0.12)
+                paste_with_shadow(scene, pol, p_cx, p_cy, angle_deg=tilt, cache_key=(sid, "qpol", round(tilt, 1)))
+                paste_with_shadow(scene, parch_card, c_cx, c_cy, angle_deg=-tilt * 0.5, cache_key=("quote", "card", round(-tilt * 0.5, 1)))
+                draw = ImageDraw.Draw(scene)
+                draw.text((c_cx - parch_card.width // 2 + 54, c_cy - parch_card.height // 2 + 48), '"', fill=PALETTE["red"], anchor="mm", font=font_qmark)
+                q_lines = wrap_lines(draw, sh.get("quote", sh.get("headline", "")), font_quote, parch_card.width - 110)
+                qy = c_cy - ((len(q_lines) - 1) * 44) // 2 - 14
+                for li, ln in enumerate(q_lines[:4]):
+                    draw.text((c_cx, qy + li * 44), ln, fill=PALETTE["ink"], anchor="mm", font=font_quote)
+                draw.line([(c_cx - 170, c_cy + 108), (c_cx + 170, c_cy + 108)], fill=PALETTE["red"], width=3)
+                draw.text((c_cx, c_cy + 144), sh.get("subline", ""), fill=PALETTE["string_red"], anchor="mm", font=font_mono_sm)
+                if sh.get("stamp"):
+                    draw_stamp(scene, sh["stamp"], c_cx + 110, c_cy - 110, 9.0, beat_p, font_stamp)
+
+            elif mod == "map":
+                scene = bg_photos[sid].copy()
+                # Olive parchment wash over contour map
+                ov = Image.new("RGBA", (w, h), (79, 80, 62, 70))
+                scene = Image.alpha_composite(scene.convert("RGBA"), ov).convert("RGB")
+                draw = ImageDraw.Draw(scene)
+                # Subtle topo grid lines
+                for gx in range(90, w, 150):
+                    draw.line([(gx, 0), (gx, h)], fill=(201, 171, 128), width=1)
+                for gy in range(180, h, 180):
+                    draw.line([(0, gy), (w, gy)], fill=(201, 171, 128), width=1)
+                pts = [(220, 1080), (355, 920), (495, 810), (545, 650), (630, 520)] if is_vert else [(260, 540), (460, 410), (660, 340), (850, 260)]
+                route_p = clamp(u * 1.45, 0.0, 1.0)
+                draw_dashed_path(draw, pts, route_p, PALETTE["red"], width=8, dash=22, gap=14)
+                dest_x, dest_y = pts[-1]
+                start_x, start_y = pts[0]
+                draw.ellipse([start_x - 10, start_y - 10, start_x + 10, start_y + 10], fill=PALETTE["gold"], outline=PALETTE["ink"], width=3)
+                if sh.get("map_start_label"):
+                    draw.text((start_x + 18, start_y + 38), sh["map_start_label"], fill=PALETTE["bone"], anchor="mm", font=font_mono_sm)
+                if beat_p > 0.05 or route_p > 0.85:
+                    rp = max(beat_p, clamp((route_p - 0.85) / 0.15, 0.0, 1.0))
+                    ring_r = int(28 + 46 * rp)
+                    draw.ellipse([dest_x - ring_r, dest_y - ring_r, dest_x + ring_r, dest_y + ring_r], outline=PALETTE["red"], width=6)
+                    draw_push_pin(draw, dest_x, dest_y - 8, r=16)
+                    draw.text((dest_x, dest_y - 68), sh.get("map_label", "ROOPKUND 5,029M"), fill=PALETTE["gold"], anchor="mm", font=font_mono_sm)
+                draw_red_tag(draw, sh.get("tag", "NANDA DEVI RESERVE"), cx_safe, 265 if is_vert else 70, font_mono)
+                paste_with_shadow(scene, map_lbl_card, cx_safe, 1255 if is_vert else h - 150, angle_deg=-1.5, cache_key=("map", "lbl"))
+                draw = ImageDraw.Draw(scene)
+                draw.text((cx_safe, (1255 if is_vert else h - 150) - 34), sh.get("headline", ""), fill=PALETTE["ink"], anchor="mm", font=font_head)
+                draw.text((cx_safe, (1255 if is_vert else h - 150) + 34), sh.get("subline", ""), fill=PALETTE["ink"], anchor="mm", font=font_mono_sm)
+
+            elif mod == "newspaper":
+                scene = bg_photos[sid].copy()
+                px, py = cx_safe, int(h * 0.45) if is_vert else h // 2
+                paste_with_shadow(scene, news_panel, px, py, angle_deg=-1.6, cache_key=("news", "panel"))
+                draw = ImageDraw.Draw(scene)
+                nw, nh = news_panel.size
+                x0, y0 = px - nw // 2 + 48, py - nh // 2 + 44
+                x1 = px + nw // 2 - 48
+                draw.text((px, y0 + 28), sh.get("masthead", masthead_default), fill=PALETTE["ink"], anchor="mm", font=font_mast)
+                draw.line([(x0, y0 + 62), (x1, y0 + 62)], fill=PALETTE["ink"], width=5)
+                draw.line([(x0, y0 + 72), (x1, y0 + 72)], fill=PALETTE["ink"], width=2)
+                draw.text((px, y0 + 96), sh.get("tag", "SPECIAL DISPATCH  |  1942"), fill=PALETTE["string_red"], anchor="mm", font=font_mono_sm)
+                draw.line([(x0, y0 + 118), (x1, y0 + 118)], fill=PALETTE["ink"], width=2)
+                head_lines = wrap_lines(draw, sh.get("headline", ""), font_head, (x1 - x0))
+                hy = y0 + 165
+                for li, ln in enumerate(head_lines[:2]):
+                    draw.text((px, hy + li * 54), ln, fill=PALETTE["ink"], anchor="mm", font=font_head)
+                # Highlighter wipe across subline band
+                hl_y = hy + len(head_lines[:2]) * 54 + 26
+                draw_highlighter_bar(scene, x0 + 10, hl_y - 24, x1 - 10, hl_y + 24, beat_p)
+                draw = ImageDraw.Draw(scene)
+                draw.text((px, hl_y), sh.get("subline", ""), fill=(246, 240, 228) if beat_p > 0.3 else PALETTE["ink"], anchor="mm", font=font_mono_sm)
+                # Olive-grade archival photo inside broadsheet
+                pic = card_photos[sid]
+                if pic.width > (x1 - x0):
+                    pic = pic.resize((x1 - x0, int((x1 - x0) * 0.56)), RESAMPLE)
+                pic_y = hl_y + 52
+                scene.paste(pic, (px - pic.width // 2, pic_y))
+                draw.rectangle([px - pic.width // 2, pic_y, px + pic.width // 2, pic_y + pic.height], outline=PALETTE["ink"], width=3)
+                # Clean ruled newspaper column lines below photo
+                line_y0 = pic_y + pic.height + 34
+                mid_x = px
+                for col_x0, col_x1 in [(x0, mid_x - 18), (mid_x + 18, x1)]:
+                    for k in range(5):
+                        ly = line_y0 + k * 24
+                        if ly < py + nh // 2 - 42:
+                            rw = (col_x1 - col_x0) - (42 if k == 4 else 0)
+                            draw.rectangle([col_x0, ly, col_x0 + rw, ly + 8], fill=(92, 82, 68))
+
+            elif mod == "explainer":
+                scene = bg_photos[sid].copy()
+                px, py = cx_safe, int(h * 0.45) if is_vert else h // 2
+                paste_with_shadow(scene, expl_panel, px, py, angle_deg=1.1, cache_key=("expl", "panel"))
+                draw = ImageDraw.Draw(scene)
+                ew, eh = expl_panel.size
+                x0, x1 = px - ew // 2 + 52, px + ew // 2 - 52
+                y0 = py - eh // 2 + 50
+                draw_red_tag(draw, sh.get("tag", "FORENSIC CHECKLIST"), px, y0 + 26, font_mono_sm, bg=PALETTE["red"])
+                head_lines = wrap_lines(draw, sh.get("headline", ""), font_head, x1 - x0)
+                hy = y0 + 128
+                for li, ln in enumerate(head_lines[:2]):
+                    draw.text((px, hy + li * 54), ln, fill=PALETTE["ink"], anchor="mm", font=font_head)
+                hl_y = hy + len(head_lines[:2]) * 54 + 28
+                draw_highlighter_bar(scene, x0 + 12, hl_y - 26, x1 - 12, hl_y + 26, beat_p)
+                draw = ImageDraw.Draw(scene)
+                draw.text((px, hl_y), sh.get("subline", ""), fill=(246, 240, 228) if beat_p > 0.25 else PALETTE["ink"], anchor="mm", font=font_mono)
+                items = sh.get("bullets", ["- NO RIFLES OR AMMUNITION", "- NO MILITARY UNIFORMS", "- ONLY OLD LEATHER & WOOD"])
+                by = hl_y + 92
+                for bi, item in enumerate(items[:4]):
+                    draw.text((x0 + 20, by + bi * 56), item, fill=PALETTE["ink"], anchor="lm", font=font_mono)
+
+            elif mod == "document":
+                scene = bg_photos[sid].copy()
+                px, py = cx_safe, int(h * 0.45) if is_vert else h // 2
+                paste_with_shadow(scene, doc_panel, px, py, angle_deg=-1.3, cache_key=("doc", "panel"))
+                draw = ImageDraw.Draw(scene)
+                dw, dh = doc_panel.size
+                x0, x1 = px - dw // 2 + 56, px + dw // 2 - 56
+                y0 = py - dh // 2 + 52
+                draw.text((x0, y0 + 20), sh.get("doc_header", "CONFIDENTIAL DISPATCH  //  1942"), fill=PALETTE["string_red"], anchor="lm", font=font_mono_sm)
+                draw.line([(x0, y0 + 48), (x1, y0 + 48)], fill=PALETTE["ink"], width=3)
+                draw.text((x0, y0 + 96), sh.get("headline", ""), fill=PALETTE["ink"], anchor="lm", font=font_head)
+                draw.text((x0, y0 + 150), sh.get("subline", ""), fill=PALETTE["ink"], anchor="lm", font=font_mono)
+                # Typewritten body lines + animated black redaction bars
+                lines_y = y0 + 225
+                for li in range(6):
+                    ly = lines_y + li * 48
+                    draw.rectangle([x0, ly, x1 - (140 if li % 2 else 40), ly + 12], fill=(82, 70, 58))
+                    if li in (1, 3, 4):
+                        rp = clamp(u * 2.4 - (li * 0.22), 0.0, 1.0)
+                        if rp > 0.02:
+                            rx0 = x0 + (90 if li == 3 else 0)
+                            rx1 = rx0 + int((380 if li != 4 else 460) * ease_out_cubic(rp))
+                            draw.rectangle([rx0, ly - 10, rx1, ly + 22], fill=(16, 15, 14))
+                if sh.get("stamp"):
+                    draw_stamp(scene, sh["stamp"], px + 65, py + dh // 2 - 125, -10.5, beat_p, font_stamp)
+
+            elif mod == "timeline":
+                scene = bg_photos[sid].copy()
+                draw = ImageDraw.Draw(scene)
+                draw_red_tag(draw, sh.get("tag", "CASE TIMELINE"), cx_safe, 265 if is_vert else 65, font_mono)
+                strip_x = 185 if is_vert else 230
+                strip_w = 132 if is_vert else 108
+                sy0, sy1 = (335, 1345) if is_vert else (115, h - 135)
+                # 35mm black film strip with sprocket perforations
+                draw.rectangle([strip_x - strip_w // 2, sy0, strip_x + strip_w // 2, sy1], fill=(18, 17, 15), outline=PALETTE["gold"], width=2)
+                for hy_p in range(sy0 + 20, sy1 - 20, 44):
+                    draw.rectangle([strip_x - strip_w // 2 + 12, hy_p, strip_x - strip_w // 2 + 28, hy_p + 20], fill=PALETTE["charcoal"])
+                    draw.rectangle([strip_x + strip_w // 2 - 28, hy_p, strip_x + strip_w // 2 - 12, hy_p + 20], fill=PALETTE["charcoal"])
+                # Animated red thread running down film strip center
+                th_y1 = int(sy0 + 40 + (sy1 - sy0 - 80) * clamp(u * 1.4, 0.0, 1.0))
+                draw.line([(strip_x, sy0 + 40), (strip_x, th_y1)], fill=PALETTE["red"], width=6)
+                events = sh.get("events", [
+                    ("1942", "LAKE DISCOVERED"),
+                    ("WWII", "BRITISH SUSPICION"),
+                    ("FIELD", "MILITARY THEORY FAILS"),
+                    ("OPEN", "HOW DID THEY REACH?"),
+                ])
+                step_y = (sy1 - sy0 - 150) // max(1, len(events) - 1)
+                for ei, (yr, desc) in enumerate(events[:4]):
+                    ey = sy0 + 75 + ei * step_y
+                    appear = ease_out_cubic(u * 3.0 - ei * 0.45)
+                    if appear > 0.05:
+                        draw_push_pin(draw, strip_x, ey, r=14)
+                        card_x0 = strip_x + strip_w // 2 + 40
+                        card_x1 = 920 if is_vert else w - 120
+                        draw.rectangle([card_x0, ey - 54, card_x1, ey + 54], fill=PALETTE["kraft"], outline=PALETTE["ink"], width=3)
+                        draw.text((card_x0 + 26, ey - 20), yr, fill=PALETTE["red"], anchor="lm", font=font_mono)
+                        draw.text((card_x0 + 26, ey + 20), desc, fill=PALETTE["ink"], anchor="lm", font=font_mono_sm)
+
+            elif mod == "board":
+                scene = bg_photos[sid].copy()
+                draw = ImageDraw.Draw(scene)
+                draw_red_tag(draw, sh.get("tag", "EVIDENCE BOARD"), cx_safe, 265 if is_vert else 65, font_mono, bg=PALETTE["red"])
+                hub = (cx_safe, 845) if is_vert else (cx_safe, h // 2)
+                linked = sh.get("links", ["S07", "S08", "S13", "S14"])
+                positions = (
+                    [(255, 505), (765, 515), (260, 1175), (760, 1165)]
+                    if is_vert else
+                    [(255, 220), (1025, 220), (255, 500), (1025, 500)]
+                )
+                # Animated red threads from each pin to the central question card
+                thr_p = clamp(u * 1.9, 0.0, 1.0)
+                for (px, py) in positions:
+                    tx = px + (hub[0] - px) * thr_p
+                    ty = py + (hub[1] - py) * thr_p
+                    draw.line([(px, py - 45), (tx, ty)], fill=PALETTE["string_red"], width=6)
+                for idx_l, (lid, (px, py)) in enumerate(zip(linked, positions)):
+                    mp = mini_photos.get(lid, card_photos[sid].resize((mini_w, mini_h), RESAMPLE))
+                    pol = build_polaroid_rgba(mp, lid, font_mono_sm, add_tape=False)
+                    paste_with_shadow(scene, pol, px, py, angle_deg=(-4.0 if idx_l % 2 == 0 else 4.0), cache_key=("board", lid, idx_l))
+                    draw = ImageDraw.Draw(scene)
+                    draw_push_pin(draw, px, py - mp.height // 2 - 4, r=12)
+                # Central mystery card with red ink ring
+                paste_with_shadow(scene, board_qcard, hub[0], hub[1], angle_deg=-2.0, cache_key=("board", "hub"))
+                draw = ImageDraw.Draw(scene)
+                draw.text((hub[0], hub[1] - 26), sh.get("headline", "WHY?"), fill=PALETTE["ink"], anchor="mm", font=font_head)
+                draw.text((hub[0], hub[1] + 40), sh.get("subline", "EK SAATH MAUT"), fill=PALETTE["string_red"], anchor="mm", font=font_mono_sm)
+                if beat_p > 0.05:
+                    rr = int(130 + 25 * (1.0 - beat_p))
+                    draw.ellipse([hub[0] - rr, hub[1] - rr // 2 - 20, hub[0] + rr, hub[1] + rr // 2 + 20], outline=PALETTE["red"], width=6)
+
+            elif mod == "outro":
+                scene = bg_photos[sid].copy()
+                draw = ImageDraw.Draw(scene)
+                draw_red_tag(draw, sh.get("tag", "PART 1 COMPLETE"), cx_safe, int(h * 0.28), font_mono)
+                draw.text((cx_safe, int(h * 0.38)), sh.get("headline", "PART TWO"), fill=PALETTE["gold"], anchor="mm", font=font_hero)
+                uw = int((safe_w * 0.65) * ease_out_cubic(u * 2.0))
+                uy = int(h * 0.445)
+                draw.rectangle([cx_safe - uw // 2, uy, cx_safe + uw // 2, uy + 10], fill=PALETTE["red"])
+                draw.text((cx_safe, uy + 54), sh.get("subline", "UP NEXT: KAUN THE YEH LOG?"), fill=PALETTE["bone"], anchor="mm", font=font_mono)
+                # Case summary box inside safe zone
+                sc_w, sc_h = outro_sum_card.size
+                sc_y = int(h * 0.61) if is_vert else int(h * 0.64)
+                paste_with_shadow(scene, outro_sum_card, cx_safe, sc_y, angle_deg=-1.2, cache_key=("outro", "sum"))
+                draw = ImageDraw.Draw(scene)
+                lines = sh.get("summary_lines", [
+                    "CASE STATUS :  OPEN",
+                    "REMAINS     :  HUNDREDS",
+                    "ORIGIN      :  CENTURIES OLD",
+                ])
+                for li, ln in enumerate(lines):
+                    draw.text((cx_safe - sc_w // 2 + 54, sc_y - 68 + li * 52), ln, fill=PALETTE["ink"], anchor="lm", font=font_mono)
+                if sh.get("stamp"):
+                    draw_stamp(scene, sh["stamp"], cx_safe + 90, sc_y + 105, -7.5, beat_p, font_stamp)
+
+            else:
+                scene = desk.copy()
+                pol = build_polaroid_rgba(card_photos[sid], sh.get("tag", ""), font_mono_sm)
+                paste_with_shadow(scene, pol, cx_safe, int(h * 0.36), angle_deg=tilt)
+
+            # --- CONTINUOUS CAMERA DRIFT (single-pass affine zoom + subtle rotation — ~6x faster!) ---
+            is_odd = shot_idx % 2 == 0
+            base_zoom = (1.00 + 0.045 * u) if is_odd else (1.045 - 0.045 * u)
+            eff_zoom = base_zoom + (0.065 * beat_p if mod in ("title", "photo_full", "outro") else 0.0)
+            rot_deg = (-0.35 + 0.70 * u) if is_odd else (0.35 - 0.70 * u)
+            inv_s = 1.0 / eff_zoom
+            rad = math.radians(rot_deg)
+            ca, sa = math.cos(rad) * inv_s, math.sin(rad) * inv_s
+            cx_f, cy_f = w * 0.5, h * 0.5
+            a_m, b_m = ca, -sa
+            d_m, e_m = sa, ca
+            c_m = cx_f - a_m * cx_f - b_m * cy_f
+            f_m = cy_f - d_m * cx_f - e_m * cy_f
+            frame_img = scene.transform((w, h), Image.Transform.AFFINE, (a_m, b_m, c_m, d_m, e_m, f_m), resample=BILINEAR)
+
+            # --- FILM DUST (5.5% @ 12 fps), FLICKER (+/-1.5%), VIGNETTE (68%) in-place ---
+            np.copyto(frame_buf, frame_img)
+            f12 = int(t_sec * 12.0)
+            dx, dy = (f12 * 137) % 160, (f12 * 211) % 160
+            frame_buf += dust_scaled[dy:dy + h, dx:dx + w]
+            frame_buf *= (1.0 + math.sin(f12 * 3.7) * 0.015)
+            frame_buf *= vig_mult
+
+            # --- TRANSITION OUT (last 0.25s) ---
+            if local_t > dur - 0.25:
+                tp = (local_t - (dur - 0.25)) / 0.25
+                tr = sh.get("transition", "whip")
+                if tr == "flash":
+                    frame_buf += 210.0 * math.sin(tp * math.pi)
+                elif tr == "dip":
+                    frame_buf *= (1.0 - tp)
+                else:
+                    # Whip-push charcoal bridge
+                    shift = int(tp * 64)
+                    if 0 < shift < w:
+                        frame_buf = np.roll(frame_buf, -shift, axis=1)
+                    frame_buf *= (1.0 - 0.62 * math.sin(tp * math.pi))
+
+            np.clip(frame_buf, 0, 255, out=frame_buf)
+            final_img = Image.fromarray(frame_buf.astype(np.uint8), "RGB")
+
+            # --- ROMANIZED HINGLISH SUBTITLES (local crop alpha blend inside safe zone) ---
+            sub = "" if no_subs else sh.get("subtitle", "").strip()
+            if not no_subs and sh.get("captions"):
+                sub = ""
+                for ct0, ct1, ctxt in sh["captions"]:
+                    if ct0 <= t_sec <= ct1:
+                        sub = ctxt.strip()
+                        break
+            box_x0, box_x1 = (70, 950) if is_vert else (140, w - 140)
+            prog_y = (1576 if is_vert else h - 14)
+            if sub:
+                box_y0, box_y1 = (1410, 1558) if is_vert else (h - 115, h - 26)
+                strip = final_img.crop((box_x0, box_y0, box_x1, box_y1)).convert("RGBA")
+                ov = Image.new("RGBA", strip.size, (16, 15, 13, 226))
+                ImageDraw.Draw(ov).rectangle([0, 0, strip.width - 1, strip.height - 1], outline=PALETTE["gold"] + (235,), width=2)
+                strip = Image.alpha_composite(strip, ov).convert("RGB")
+                sdraw = ImageDraw.Draw(strip)
+                lines = wrap_lines(sdraw, sub, font_sub, strip.width - 52)
+                lh = 37 if is_vert else 28
+                sy = strip.height // 2 - ((len(lines[:3]) - 1) * lh) // 2
+                for idx_ln, ln in enumerate(lines[:3]):
+                    sdraw.text((strip.width // 2, sy + idx_ln * lh), ln, fill=PALETTE["bone"], anchor="mm", font=font_sub)
+                final_img.paste(strip, (box_x0, box_y0))
+            if not no_subs:
+                # Thin progress hairline inside safe zone
+                pdraw = ImageDraw.Draw(final_img)
+                pdraw.rectangle([box_x0, prog_y, box_x1, prog_y + 5], fill=(55, 50, 44))
+                prog_x = int(box_x0 + (box_x1 - box_x0) * clamp(t_sec / max(0.1, duration), 0.0, 1.0))
+                pdraw.rectangle([box_x0, prog_y, prog_x, prog_y + 5], fill=PALETTE["red"])
+
+            if probe_only:
+                pdir = os.path.join(os.path.dirname(out_mp4) or ".", "probe")
+                if f in target_frame_map:
+                    out_p = os.path.join(pdir, target_frame_map[f])
+                    final_img.save(out_p)
+                    print(f"Probe saved: {out_p}", flush=True)
+                if f in strip_frames_idx:
+                    strip_imgs[f] = final_img.copy()
+                continue
+
+            if f in qa_indices:
+                qa_path = os.path.join(os.path.dirname(out_mp4) or ".", qa_indices[f])
+                final_img.save(qa_path)
+
+            proc.stdin.write(final_img.tobytes())
+
+        if probe_only and strip_meta and strip_frames_idx:
+            s0, s1, n_st = strip_meta
+            cols = 4
+            rows = (n_st + cols - 1) // cols
+            tw, th = max(180, w // 3), max(180, h // 3)
+            sheet = Image.new("RGB", (cols * tw, rows * th), (18, 17, 15))
+            for i, fi in enumerate(strip_frames_idx):
+                if fi in strip_imgs:
+                    sheet.paste(strip_imgs[fi].resize((tw, th), RESAMPLE), ((i % cols) * tw, (i // cols) * th))
+            pdir = os.path.join(os.path.dirname(out_mp4) or ".", "probe")
+            sp = os.path.join(pdir, f"strip_{s0:06.2f}_{s1:06.2f}.jpg")
+            sheet.save(sp, quality=88)
+            print(f"Contact strip saved: {sp}", flush=True)
+    except BrokenPipeError as exc:
+        if ffmpeg_log_fh:
+            ffmpeg_log_fh.flush()
+            with open(ffmpeg_log_path, "r", encoding="utf-8", errors="replace") as lf:
+                err = lf.read()[-2000:]
+        else:
+            err = ""
+        raise RuntimeError(f"ffmpeg pipe closed early: {err}") from exc
+    finally:
+        if proc is not None:
+            if proc.stdin:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            ret = proc.wait()
+            if ffmpeg_log_fh:
+                ffmpeg_log_fh.close()
+            if ret != 0:
+                with open(ffmpeg_log_path, "r", encoding="utf-8", errors="replace") as lf:
+                    stderr_out = lf.read()[-2000:]
+                raise RuntimeError(f"ffmpeg exited with code {ret}: {stderr_out}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Vintage Dossier MP4 Renderer")
+    parser.add_argument("--audio", required=True, help="Path to voiceover audio file (WAV/MP3/M4A)")
+    parser.add_argument("--shots", default="shots.json", help="Path to shots JSON timeline")
+    parser.add_argument("--out", default="output/reel.mp4", help="Output MP4 path")
+    parser.add_argument("--mode", choices=["9:16", "16:9"], default="9:16", help="Canvas orientation")
+    parser.add_argument("--srt", default="", help="Optional path to export .srt subtitles")
+    parser.add_argument("--cues", default="", help="Optional path to export sfx_cues.json for build_sfx.py")
+    parser.add_argument("--probe", default="", help="Comma-separated timestamps for fast PNG stills (skips MP4)")
+    parser.add_argument("--strip", default="", help="t0:t1:n contact sheet of n frames (skips MP4)")
+    parser.add_argument("--sfx", default="", help="Optional external SFX/bed WAV (e.g. from build_sfx.py)")
+    parser.add_argument("--no-subs", action="store_true", help="Render clean caption-free MP4 (pair with burn_captions.py or --srt)")
+    parser.add_argument("--loudnorm", action="store_true", help="Two-pass loudness normalization to -15 LUFS / -1.5 dBTP")
+    parser.add_argument("--scenes", default="assets/scenes", help="Directory containing scene PNG/JPG assets")
+    parser.add_argument("--masthead", default="THE HIMALAYAN ARCHIVE", help="Default fictional newspaper masthead")
+    parser.add_argument("--sfx-profile", choices=["vintage_mystery", "tech_thriller", "corporate_legal", "none"], default="vintage_mystery", help="Story-matched ambient/SFX profile")
+    args = parser.parse_args()
+    render_reel(
+        args.audio, args.shots, args.out, mode=args.mode,
+        srt_out=args.srt or None, cues_out=args.cues or None,
+        probe_times=args.probe or None, strip_spec=args.strip or None,
+        sfx_wav=args.sfx or None, no_subs=args.no_subs, loudnorm=args.loudnorm,
+        scenes_dir=args.scenes, masthead_default=args.masthead, sfx_profile=args.sfx_profile,
+    )
+    if args.probe or args.strip:
+        print("Probe/strip review complete.")
+    else:
+        print(f"Rendered real MP4 to {args.out}")
