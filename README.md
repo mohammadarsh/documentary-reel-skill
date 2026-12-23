@@ -23,6 +23,7 @@ Create researched, narrated, **H.264/AAC MP4 documentary reels** (`9:16` vertica
 
 ## Features at a Glance
 
+- **Retention-Built Scripting & Approval Gate** — asks **YouTube (`16:9`) vs Instagram (`9:16`)** and target duration first, splits Instagram stories into **~1.5-minute (`~85–95 s`) parts**, writes every script with **Hook → Story → Twist + Follow/Subscribe CTA**, and pauses for your **review & approval** before voiceover/visual production.
 - **Automated Pre-Script Research (`research_dossier.py`)** — builds `research/<slug>/research.md`, `sources.json`, and `photos_candidates.json` before you write a single line of narration.
 - **Full Vintage Dossier Renderer (`render_dossier.py`)** — 12 visual modules: `title`, `photo_full`, `polaroid`, `character`, `map`, `newspaper`, `explainer`, `document` (animated redaction bars + stamp slam), `quote`, `timeline` (vertical 35mm film strip), `board` (red-thread evidence board), and `outro`.
 - **Story-Matched Sound Design (No Generic Rain Noise)** — built-in SFX profiles (`vintage_mystery`, `tech_thriller`, `corporate_legal`, `none`) plus per-shot custom `"sfx": [...]` cues exported directly to `build_sfx.py` (`17` procedural cue types + two-pass `-15 LUFS / -1.5 dBTP` loudness normalization).
@@ -212,12 +213,15 @@ For exact cue-by-cue control, add an `"sfx"` array inside any shot in `shots.jso
 
 ## Standing Editing & Editorial Rules
 
-1. **Layout pacing:** ~70% full-frame (`100%`) / ~30% split (`60/40` & `40/60`), never two splits back-to-back, opening and closing on `100%`.
-2. **Mobile `9:16` safe zone:** Keep all headlines, pins, stamps, and subtitles inside `x: 60–960`, `y: 220–1600` on `1080×1920`.
-3. **Never static:** Continuous alternating push/pull drift with subtle `±0.35°` rotation and motion beats every 3–5 seconds (9:16).
-4. **Honest visuals:** Never generate fake AI portraits of real living people or real newspaper logos. Use licensed public-domain/CC photos (credited in `credits.md`), silhouettes, or fictional mastheads.
-5. **Typography safety:** Default to Romanized Hinglish / English with `Georgia`, `Courier New Bold`, and `Arial` when Pillow lacks `libraqm`/HarfBuzz Devanagari shaping.
-6. **AI corner trim:** Automatically trims `5.5%` off bottom and right edges before framing scene images into Polaroids.
+1. **Platform & length first:** Always asks YouTube (`16:9`) vs Instagram (`9:16`) and desired duration; Instagram stories automatically split into **~1.5-minute (`~85–95 s`) parts**.
+2. **Hook → Story → Twist + CTA:** Every script (and every Instagram part) opens with a scroll-stopping hook and ends with a twist/cliffhanger + follow/subscribe CTA.
+3. **Mandatory script approval:** Every generated script is shown for user review and approval before voiceover, image generation, or rendering begins.
+4. **Layout pacing:** ~70% full-frame (`100%`) / ~30% split (`60/40` & `40/60`), never two splits back-to-back, opening and closing on `100%`.
+5. **Mobile `9:16` safe zone:** Keep all headlines, pins, stamps, and subtitles inside `x: 60–960`, `y: 220–1600` on `1080×1920`.
+6. **Never static:** Continuous alternating push/pull drift with subtle `±0.35°` rotation and motion beats every 3–5 seconds (9:16).
+7. **Honest visuals:** Never generate fake AI portraits of real living people or real newspaper logos. Use licensed public-domain/CC photos (credited in `credits.md`), silhouettes, or fictional mastheads.
+8. **Typography safety:** Default to Romanized Hinglish / English with `Georgia`, `Courier New Bold`, and `Arial` when Pillow lacks `libraqm`/HarfBuzz Devanagari shaping.
+9. **AI corner trim:** Automatically trims `5.5%` off bottom and right edges before framing scene images into Polaroids.
 
 ---
 
@@ -231,8 +235,11 @@ No coding or editing software experience needed. Just paste these prompts into *
    ```
    *(Using Google Antigravity? Just open this repository folder, or run `npx skills add mohammadarsh/documentary-reel-skill` once.)*
 
-2. **Step 1 — Pick a topic & get your script:**
-   > `"Research <YOUR TOPIC> and write a Part 1 documentary script in conversational Hinglish (calm investigative tone, ready for voiceover). Also give me a short voiceover style prompt."`
+2. **Step 1 — Pick a topic, platform & length (with script approval):**
+   > `"Research <YOUR TOPIC> and write a documentary script in conversational Hinglish."`
+   - The AI automatically asks whether this is for **YouTube (`16:9`)** or **Instagram Reels (`9:16`)** and how long you want it.
+   - For **Instagram**, it splits the story into **~1.5-minute parts** so viewers stick around and follow your page.
+   - Every script opens with a strong **Hook**, ends with a **Twist + Follow/Subscribe CTA**, and pauses for **your review & approval** before moving forward.
 
 3. **Step 2 — Make your voiceover audio:**
    - Copy the script into your favorite voiceover/TTS tool (e.g., ElevenLabs, Google AI Studio, or record your own voice).

@@ -21,6 +21,16 @@ Create shot-by-shot edit plans or render complete 24 fps "Vintage Dossier" docum
     - **Optional style (Documentary Anime):** Only if the user requests anime/illustrated visuals, keep all scenes consistent and end every prompt with `moody monochrome vintage documentary anime illustration, muted sepia ink wash, atmospheric lighting, no text, no watermark`.
 3.  **Strict Real MP4-Only Output:** Every rendered video deliverable MUST be a genuine H.264 + AAC `.mp4` (`libx264`, `-crf 23`, `-preset medium`, `-pix_fmt yuv420p`, `-c:a aac -b:a 160k`, `-movflags +faststart`). Never substitute or fall back to `.webm`.
 4.  **Self-Healing Assets:** If `assets/textures/`, `assets/elements/`, or `assets/overlays/` are not present in the workspace, automatically generate matching procedural textures (`charcoal_desk_bg.jpg`, `parchment_aged.jpg`, `kraft_card.jpg`, `evidence_board_grey.jpg`, `dust_scratches.png`, `vignette_black.png`) via Python/Pillow/NumPy or generate transparent-background PNG cutouts via the built-in image generator before rendering.
+5.  **Ask Platform & Duration First (Before Scripting):** Before writing ANY new script, ask the user two things if not already specified:
+    - **Platform:** **YouTube (`16:9` HD)** or **Instagram Reels (`9:16` vertical)**?
+    - **Length / Parts:** How long should the video be?
+      - **YouTube (`16:9`):** Match the requested single-video duration (e.g., 5 min, 8 min, 10 min, 12 min) divided into ~60–180 s chapters.
+      - **Instagram (`9:16`):** **Break the story into sequential parts where EACH part is ~1.5 minutes (`~85–95 seconds`, ~200–230 spoken words at `0.90x–0.95x` pace)** so every reel holds retention and pulls viewers to follow the page for the next part.
+6.  **Mandatory Script Structure — Hook → Story → Twist + CTA:** EVERY script (and **every single Instagram part**) MUST follow this retention arc:
+    - **Opening Hook (first 3–5 s):** Start immediately with a shocking fact, date, contradiction, or vivid cold-open moment. Never open with generic intros like *"Aaj hum baat karenge..."* or *"Hello dosto"*.
+    - **Rising Story Body:** Tight, suspenseful investigative beats with one clear central question and escalating stakes.
+    - **Closing Twist + CTA (final 8–12 s):** End with an unexpected reveal, unanswered paradox, or cliffhanger twist — immediately followed by a natural, crisp **Call to Action (CTA)** (for Instagram: *"Agla part miss na ho isliye page ko follow karo — Part Two mein milte hain."* / *"Follow for Part X"*; for YouTube: subscribe + next mystery tease).
+7.  **Mandatory Script Review & Approval Gate:** After writing any script (before moving to voiceover generation, scene image generation, or video rendering), **ALWAYS show the complete script to the user for review and WAIT for explicit approval or edits.** Once the user approves the script, proceed smoothly (still generating per-scene images without per-image approval prompts).
 
 ## Visual Aesthetic and Palette
 
@@ -45,7 +55,7 @@ When present inside this skill directory or project folder, prefer these real ki
 
 ## Core Editing Rules
 
-1.  **Chapters:** Break scripts into 60 to 180 second chapters. Each chapter answers one central question and opens and closes on a 100% full-frame shot. For reel series, produce ~80-100 s parts with crisp hooks and cliffhangers.
+1.  **Chapters & Parts:** Break YouTube scripts into 60 to 180 second chapters answering one central question each, opening and closing on a 100% full-frame shot. For **Instagram Reels (`9:16`)**, always split the story into **~1.5 minute (`~85–95 s`) parts**, each opening with a strong **Hook** and closing with a **Twist + Follow CTA**.
 2.  **Layout ratio:** Aim for ~70% full-frame (100%) shots and ~30% split shots (60/40). Never place two split shots back to back; alternate sides (`60/40` then `40/60`).
 3.  **Never static:** Every shot has continuous camera drift (push 100 to 104% or pull 104 to 100%, alternating shot to shot, with subtle 0.3 to 0.5 degree rotation).
     - **16:9 YouTube:** Trigger a motion beat every 7 to 15 seconds (push-in to 112%, highlighter wipe, pin drop, thread draw, stamp slam, or photo focus dim).
@@ -57,10 +67,11 @@ When present inside this skill directory or project folder, prefer these real ki
 
 ## Workflow A: Shot-by-Shot Edit Plan
 
-When the user asks for an edit plan (without rendering video), reply with:
+When the user asks for a script or edit plan (without rendering video):
 
+0.  **Platform, length & approval gate:** If platform/duration are unspecified, ask **YouTube (`16:9`) or Instagram (`9:16`)** and target length first (Instagram automatically splits into **~1.5 min / ~85–95 s parts**). Present the completed script (**Hook → Body → Twist + CTA**) and **pause for user review & approval** before building final scene visuals or rendering.
 1.  **Story map:** Chapter/part number, title, central question, duration, opening module, closing module.
-2.  **Hinglish voiceover script:** TTS-ready with spelled-out numbers/dates and calm investigative delivery cues.
+2.  **Hinglish voiceover script:** TTS-ready with spelled-out numbers/dates, calm investigative delivery cues, labeled **Hook**, **Body**, **Twist**, and **Follow/Subscribe CTA**.
 3.  **Shot list table:** Columns for `#`, `TC in`, `Dur`, `Layout`, `Module`, `On-screen text`, `Scene Asset (S01..SNN)`, `Build-in animation`, `Camera (drift + beat)`, `Transition out`, `SFX`.
 4.  **Build notes:** Layer stack, Z-depths, and keyframe timing (at 24 fps) for complex shots (maps, timelines, connection boards, olive-grade newspapers).
 5.  **Scene image prompts:** Complete cohesive prompts for `S01` through `SNN`, ending with the active style suffix.
