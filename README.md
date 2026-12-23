@@ -19,13 +19,6 @@
 
 Create researched, narrated, **H.264/AAC MP4 documentary reels** (`9:16` vertical `1080×1920` or `16:9` HD `1280×720`) entirely from code.
 
-Combines two complementary skills in one repo (nothing removed, both work together):
-
-1. **`crime-doc-dossier-editor`** — "Vintage Dossier" detective case-file style (charcoal desk, sepia archival photos, torn kraft & parchment cards, olive-grade fictional newspapers, redaction bars, rubber stamp slams, dashed route maps, 35mm film-strip timelines, red-thread evidence boards, mobile-safe captions, and story-matched SFX profiles).
-2. **`cinematic-film`** *(companion, MIT — from [`Moh4696/cinematic-skill`](https://github.com/Moh4696/cinematic-skill))* — continuous one-world Skia camera engine, script/chronology linter (`make_beats.py`), Wikimedia Commons archive fetcher with license checks (`fetch_commons.py`), projected vector maps (`make_map.py`), 17-cue procedural SFX synthesizer (`build_sfx.py`), sidechain/LUFS audio mixer (`mix_soundtrack.py`), and 4-style caption burner (`burn_captions.py`).
-
-Plus **`research_dossier.py`** — a zero-API-key pre-script research builder that pulls Wikipedia summaries & timeline leads, peer-reviewed Crossref DOI papers, Library of Congress records, and free-license Wikimedia Commons photo leads into structured Markdown and JSON.
-
 ---
 
 ## Features at a Glance
@@ -90,7 +83,7 @@ python skills/cinematic-film/scripts/check_setup.py
 │   ├── hero-showcase.webp
 │   ├── roopkund-example.webp
 │   └── nvidia-example.webp
-├── LICENSE                            # MIT License (with cinematic-film attribution)
+├── LICENSE                            # MIT License
 ├── gemini-extension.json              # Gemini CLI extension manifest
 ├── requirements.txt                   # Python dependencies
 ├── render_dossier.py                  # Vintage Dossier 24 fps MP4 renderer
@@ -244,7 +237,6 @@ For exact cue-by-cue control, add an `"sfx"` array inside any shot in `shots.jso
 
 ---
 
-## Credits & License
+## License
 
-- **MIT License** — see [LICENSE](LICENSE).
-- Companion `cinematic-film` engine and pipeline scripts are sourced from [`Moh4696/cinematic-skill`](https://github.com/Moh4696/cinematic-skill) (MIT License, Copyright (c) 2026 exploraX).
+Released under the **MIT License** — see [LICENSE](LICENSE) for full copyright and permission notices (including third-party MIT components under `skills/cinematic-film/`).
