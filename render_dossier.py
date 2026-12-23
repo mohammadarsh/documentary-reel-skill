@@ -626,7 +626,7 @@ def draw_story_diagram(canvas, sh, u, beat_p, cx_safe, w, h, is_vert, font_head,
         for bi, (lbl, frac) in enumerate(items[:5]):
             by = gy0 + bi * row_h + row_h // 2
             draw.text((gx0 + 18, by - 28), str(lbl), fill=PALETTE["bone"], anchor="lm", font=font_mono_sm)
-            bw = int((gw - 40) * clamp(float(frac), 0.02, 1.0) * prog)
+            bw = int((gw - 118) * clamp(float(frac), 0.02, 1.0) * prog)
             col = PALETTE["red"] if bi == 0 else PALETTE["gold"]
             draw.rectangle([gx0 + 18, by, gx0 + 18 + bw, by + 34], fill=col)
             draw.text((gx0 + 30 + bw, by + 17), f"{int(round(float(frac) * 100))}%", fill=PALETTE["bone"], anchor="lm", font=font_mono_sm)
@@ -1083,8 +1083,8 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
                 scene = desk.copy()
                 flipped = (layout == "40/60")
                 if is_vert:
-                    c_cy = int(h * (0.31 if flipped else 0.59))
-                    p_cy = int(h * (0.60 if flipped else 0.34))
+                    c_cy = int(h * (0.29 if flipped else 0.61))
+                    p_cy = int(h * (0.61 if flipped else 0.31))
                     p_cx = c_cx = cx_safe
                 else:
                     c_cx = int(w * (0.30 if flipped else 0.70))
