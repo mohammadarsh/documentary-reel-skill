@@ -2,6 +2,21 @@
 
 > **Agent skill for researching, scripting, sound-designing, and rendering Vintage Dossier documentary MP4 reels (9:16 & 16:9) directly in Gemini, Antigravity, Claude Code, Codex, and Cursor.**
 
+<p align="center">
+  <img src="examples/hero-showcase.webp" alt="Vintage Dossier code-rendered 9:16 documentary reel frames: Roopkund shoreline discovery, The Himalayan Archive olive-grade newspaper, redacted Nvidia briefing dossier with UNCHARGED stamp, and red-thread evidence board." width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="examples/roopkund-example.webp" alt="Roopkund Skeleton Lake (1942) Part 1 — 18 shots using vintage_mystery SFX profile: Polaroid split, shoreline silhouette, THE HIMALAYAN ARCHIVE broadsheet, and outro dossier card." width="100%" /></td>
+    <td width="50%"><img src="examples/nvidia-example.webp" alt="Nvidia Crisis (2026) Part 1 — 14 shots using tech_thriller SFX profile: $5.8T Polaroid split, THE SILICON ARCHIVE newspaper, redacted briefing document, and red-thread evidence board." width="100%" /></td>
+  </tr>
+  <tr>
+    <td><sub><strong>Roopkund Skeleton Lake (1942) — Part 1:</strong> Historical mystery, 18 shots, <code>vintage_mystery</code> SFX profile, <code>shots.json</code>.</sub></td>
+    <td><sub><strong>Nvidia Crisis (2026) — Part 1:</strong> Modern tech &amp; legal investigation, 14 shots, clean hiss-free <code>tech_thriller</code> SFX profile, <code>shots_nvidia.json</code>.</sub></td>
+  </tr>
+</table>
+
 Create researched, narrated, **H.264/AAC MP4 documentary reels** (`9:16` vertical `1080×1920` or `16:9` HD `1280×720`) entirely from code.
 
 Combines two complementary skills in one repo (nothing removed, both work together):
@@ -71,6 +86,10 @@ python skills/cinematic-film/scripts/check_setup.py
 ```text
 .
 ├── README.md                          # Complete setup & usage guide
+├── examples/                          # Showcase frames used in this README
+│   ├── hero-showcase.webp
+│   ├── roopkund-example.webp
+│   └── nvidia-example.webp
 ├── LICENSE                            # MIT License (with cinematic-film attribution)
 ├── gemini-extension.json              # Gemini CLI extension manifest
 ├── requirements.txt                   # Python dependencies
