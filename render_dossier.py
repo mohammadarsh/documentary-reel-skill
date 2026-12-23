@@ -468,6 +468,212 @@ def synthesize_ambient_bed(out_wav, duration, shot_starts, shot_types, sr=48000,
         wf.writeframes(stereo.tobytes())
 
 
+def _lowpass_fft(sig, cutoff_hz, sr=48000):
+    """Gentle FFT low-pass filter (pure NumPy fallback, warm organic roll-off)."""
+    spec = np.fft.rfft(sig)
+    freqs = np.fft.rfftfreq(len(sig), 1.0 / float(sr))
+    roll = np.clip((cutoff_hz * 1.15 - freqs) / max(1.0, cutoff_hz * 0.30), 0.0, 1.0)
+    mask = 0.5 - 0.5 * np.cos(np.pi * roll)
+    mask[freqs <= cutoff_hz * 0.85] = 1.0
+    mask[freqs >= cutoff_hz * 1.15] = 0.0
+    return np.fft.irfft(spec * mask, n=len(sig)).astype(np.float32)
+
+
+def synthesize_cinema_score(out_wav, duration, shot_starts, shot_types, sr=48000):
+    """Organic warm cinema score (< 2.5 kHz low-passed): cello swells + soft felt-piano + muffled < 900 Hz foley.
+
+    Zero raw white-noise hiss, zero shrill metallic risers, zero harsh synthetic beeps.
+    """
+    n = max(sr, int(math.ceil(duration * sr)))
+    t = np.arange(n, dtype=np.float32) / float(sr)
+    rng = np.random.default_rng(202612)
+
+    # 1. Warm cello / sub-bass harmonic bed (D minor meditative chord movement)
+    roots = [73.42, 65.41, 58.27, 65.41]  # D2, C2, Bb1, C2
+    cello = np.zeros(n, dtype=np.float32)
+    bar_len = 8.0
+    num_bars = int(math.ceil(duration / bar_len))
+    for bi in range(num_bars):
+        i0 = int(bi * bar_len * sr)
+        i1 = min(n, int((bi + 1) * bar_len * sr + 1.8 * sr))
+        if i1 <= i0:
+            continue
+        lt = np.arange(i1 - i0, dtype=np.float32) / float(sr)
+        f0 = roots[bi % len(roots)]
+        vib = 1.0 + 0.003 * np.sin(2.0 * np.pi * 4.6 * lt)
+        phase = 2.0 * np.pi * np.cumsum(f0 * vib) / float(sr)
+        voice = (
+            0.55 * np.sin(phase)
+            + 0.28 * np.sin(2.0 * phase)
+            + 0.14 * np.sin(1.498 * phase)  # warm fifth
+        )
+        env = np.minimum(1.0, lt / 2.0) * np.exp(-np.maximum(0.0, lt - (bar_len - 0.8)) / 1.5)
+        cello[i0:i1] += (voice * env * 0.095).astype(np.float32)
+
+    # 2. Sparse soft felt-piano notes (warm muted attack, gentle decay)
+    piano_notes = [293.66, 349.23, 329.63, 261.63, 293.66, 220.00, 261.63, 233.08]
+    piano = np.zeros(n, dtype=np.float32)
+    cursor = 0.8
+    ni = 0
+    while cursor < duration - 2.0:
+        idx = int(cursor * sr)
+        plen = min(int(3.6 * sr), n - idx)
+        if plen > 32:
+            lt = np.arange(plen, dtype=np.float32) / float(sr)
+            fn = piano_notes[ni % len(piano_notes)]
+            note = (
+                0.70 * np.sin(2.0 * np.pi * fn * lt)
+                + 0.22 * np.sin(2.0 * np.pi * fn * 2.0 * lt) * np.exp(-lt / 0.55)
+                + 0.07 * np.sin(2.0 * np.pi * fn * 3.0 * lt) * np.exp(-lt / 0.25)
+            )
+            env = np.minimum(1.0, lt / 0.045) * np.exp(-lt / 1.35)
+            piano[idx:idx + plen] += (note * env * 0.068).astype(np.float32)
+        ni += 1
+        cursor += float(rng.uniform(2.8, 5.2))
+
+    # Deeply low-pass the music bed (< 2.5 kHz) for warm Netflix/felt-piano character
+    score = _lowpass_fft(cello + piano, 2400.0, sr=sr)
+
+    # 3. Restrained tactile foley (< 900 Hz muffled air whooshes + damped sub-thump)
+    foley = np.zeros(n, dtype=np.float32)
+    for st, tr in zip(shot_starts[1:], shot_types[1:]):
+        idx = int(max(0.0, st - 0.14) * sr)
+        if tr == "flash":
+            slen = min(int(0.32 * sr), n - idx)
+            if slen > 16:
+                lt = np.arange(slen, dtype=np.float32) / float(sr)
+                thump = 0.14 * np.sin(2.0 * np.pi * (48.0 + 30.0 * np.exp(-lt / 0.05)) * lt) * np.exp(-lt / 0.11)
+                shutter = _lowpass_fft(rng.normal(0.0, 0.05, slen).astype(np.float32), 1800.0, sr=sr) * np.exp(-lt / 0.025)
+                foley[idx:idx + slen] += (thump + shutter).astype(np.float32)
+        elif tr == "dip":
+            slen = min(int(0.55 * sr), n - idx)
+            if slen > 16:
+                lt = np.arange(slen, dtype=np.float32) / float(sr)
+                freq = np.linspace(84.0, 34.0, slen)
+                phase = 2.0 * np.pi * np.cumsum(freq) / float(sr)
+                foley[idx:idx + slen] += (0.12 * np.sin(phase) * np.exp(-lt / 0.20)).astype(np.float32)
+        else:
+            slen = min(int(0.34 * sr), n - idx)
+            if slen > 16:
+                lt = np.arange(slen, dtype=np.float32) / float(sr)
+                air = _lowpass_fft(rng.normal(0.0, 0.06, slen).astype(np.float32), 850.0, sr=sr)
+                env = np.maximum(0.0, np.sin(np.pi * lt / max(0.01, lt[-1]))) ** 1.4
+                foley[idx:idx + slen] += (air * env * 0.85).astype(np.float32)
+
+    fade = np.minimum(1.0, np.minimum(t / 1.4, (duration - t) / 2.2))
+    # Subtle stereo width via gentle offset
+    left = np.clip((score * 0.92 + foley) * np.clip(fade, 0.0, 1.0), -0.95, 0.95)
+    right = np.clip((np.roll(score, int(0.008 * sr)) * 0.92 + foley) * np.clip(fade, 0.0, 1.0), -0.95, 0.95)
+    stereo = np.column_stack(((left * 32767.0).astype(np.int16), (right * 32767.0).astype(np.int16))).ravel()
+    with wave.open(out_wav, "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(stereo.tobytes())
+
+
+def apply_directional_blur(arr, strength=0.0):
+    """Fast horizontal directional motion blur for filmed whip transitions (pure NumPy)."""
+    k = int(round(strength))
+    if k <= 1:
+        return arr
+    # Average shifted copies across horizontal axis for smooth streak
+    shifts = np.linspace(-k, k, 9).astype(int)
+    acc = np.zeros_like(arr)
+    for sh_x in shifts:
+        acc += np.roll(arr, int(sh_x), axis=1)
+    return acc * (1.0 / len(shifts))
+
+
+def apply_soft_glow(img, strength=0.14):
+    """Subtle film halation/glow from bright highlights (fast downscaled Gaussian bloom)."""
+    if strength <= 0.005:
+        return img
+    sw, sh = max(32, img.width // 6), max(32, img.height // 6)
+    small = img.resize((sw, sh), Image.Resampling.BILINEAR)
+    arr = np.asarray(small, dtype=np.float32)
+    hi = np.clip((arr - 165.0) * 1.6, 0.0, 255.0).astype(np.uint8)
+    bloom = Image.fromarray(hi, "RGB").filter(ImageFilter.GaussianBlur(7)).resize(img.size, Image.Resampling.BILINEAR)
+    out = np.asarray(img, dtype=np.float32) + np.asarray(bloom, dtype=np.float32) * strength
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
+
+
+def draw_story_diagram(canvas, sh, u, beat_p, cx_safe, w, h, is_vert, font_head, font_mono, font_mono_sm):
+    """Full-bleed animated code-drawn diagram module (elevation, line, seismograph, bars, dna)."""
+    draw = ImageDraw.Draw(canvas)
+    dtype = sh.get("diagram_type", "line")
+    draw_red_tag(draw, sh.get("tag", "DATA EVIDENCE"), cx_safe, int(h * 0.16) if is_vert else 88, font_mono_sm, bg=PALETTE["red"])
+    draw.text((cx_safe, int(h * 0.23) if is_vert else 155), sh.get("headline", ""), fill=PALETTE["gold"], anchor="mm", font=font_head)
+    draw.text((cx_safe, int(h * 0.275) if is_vert else 205), sh.get("subline", ""), fill=PALETTE["bone"], anchor="mm", font=font_mono_sm)
+
+    gx0 = (110 if is_vert else 190)
+    gx1 = (900 if is_vert else w - 190)
+    gy0 = (int(h * 0.34) if is_vert else 265)
+    gy1 = (int(h * 0.70) if is_vert else h - 220)
+    gw, gh = gx1 - gx0, gy1 - gy0
+
+    # Grid backdrop
+    for gx in range(gx0, gx1 + 1, max(40, gw // 6)):
+        draw.line([(gx, gy0), (gx, gy1)], fill=(66, 62, 55), width=2)
+    for gy in range(gy0, gy1 + 1, max(40, gh // 5)):
+        draw.line([(gx0, gy), (gx1, gy)], fill=(66, 62, 55), width=2)
+    draw.rectangle([gx0, gy0, gx1, gy1], outline=PALETTE["gold"], width=3)
+
+    if dtype == "bars":
+        items = sh.get("bars", [["GROUP A", 0.62], ["GROUP B", 0.36], ["UNKNOWN", 0.02]])
+        row_h = gh // max(1, len(items))
+        prog = ease_out_cubic(u * 1.4)
+        for bi, (lbl, frac) in enumerate(items[:5]):
+            by = gy0 + bi * row_h + row_h // 2
+            draw.text((gx0 + 18, by - 28), str(lbl), fill=PALETTE["bone"], anchor="lm", font=font_mono_sm)
+            bw = int((gw - 40) * clamp(float(frac), 0.02, 1.0) * prog)
+            col = PALETTE["red"] if bi == 0 else PALETTE["gold"]
+            draw.rectangle([gx0 + 18, by, gx0 + 18 + bw, by + 34], fill=col)
+            draw.text((gx0 + 30 + bw, by + 17), f"{int(round(float(frac) * 100))}%", fill=PALETTE["bone"], anchor="lm", font=font_mono_sm)
+    elif dtype == "dna":
+        # Stylized animated double helix strand split
+        steps = 44
+        prog_steps = max(2, int(steps * clamp(u * 1.45, 0.05, 1.0)))
+        pts_a, pts_b = [], []
+        mid_y = (gy0 + gy1) // 2
+        amp = gh * 0.28
+        for i in range(prog_steps):
+            ft = i / float(steps - 1)
+            px = gx0 + 28 + ft * (gw - 56)
+            ang = ft * math.pi * 4.5 + u * 2.2
+            pts_a.append((px, mid_y + math.sin(ang) * amp))
+            pts_b.append((px, mid_y - math.sin(ang) * amp))
+        for i in range(0, len(pts_a), 2):
+            draw.line([pts_a[i], pts_b[i]], fill=(120, 112, 98), width=3)
+        draw.line(pts_a, fill=PALETTE["gold"], width=7)
+        draw.line(pts_b, fill=PALETTE["red"], width=7)
+        for p in pts_a[-1:]:
+            draw.ellipse([p[0] - 9, p[1] - 9, p[0] + 9, p[1] + 9], fill=PALETTE["gold"])
+        for p in pts_b[-1:]:
+            draw.ellipse([p[0] - 9, p[1] - 9, p[0] + 9, p[1] + 9], fill=PALETTE["red"])
+    else:
+        # elevation / line / seismograph
+        raw_vals = sh.get("values")
+        if raw_vals and len(raw_vals) >= 2:
+            vals = [clamp(float(v), 0.0, 1.0) for v in raw_vals]
+        elif dtype == "elevation":
+            vals = [0.08, 0.14, 0.24, 0.42, 0.61, 0.78, 0.90, 0.84, 0.92, 0.72]
+        elif dtype == "seismograph":
+            rng = np.random.default_rng(77)
+            vals = [0.5 + float(rng.uniform(-0.08, 0.08)) for _ in range(10)] + [0.92, 0.10, 0.84, 0.16, 0.68, 0.35, 0.56, 0.48, 0.51]
+        else:
+            vals = [0.22, 0.35, 0.48, 0.68, 0.82, 0.90, 0.86, 0.56, 0.34, 0.22]
+        pts = [(gx0 + 24 + (gw - 48) * (i / (len(vals) - 1)), gy1 - 28 - (gh - 56) * v) for i, v in enumerate(vals)]
+        n_draw = max(2, int(round(len(pts) * clamp(u * 1.4, 0.1, 1.0))))
+        sub_pts = pts[:n_draw]
+        if len(sub_pts) >= 2:
+            draw.line(sub_pts, fill=PALETTE["red"] if dtype != "elevation" else PALETTE["gold"], width=9)
+            tx, ty = sub_pts[-1]
+            draw.ellipse([tx - 12, ty - 12, tx + 12, ty + 12], fill=PALETTE["red"], outline=PALETTE["bone"], width=3)
+            if sh.get("diagram_peak") and (beat_p > 0.1 or u > 0.7):
+                draw.text((clamp(tx, gx0 + 120, gx1 - 120), max(gy0 + 36, ty - 42)), sh["diagram_peak"], fill=PALETTE["gold"], anchor="mm", font=font_mono_sm)
+
+
 def _fmt_srt_ts(seconds):
     ms = max(0, int(round(seconds * 1000.0)))
     h = ms // 3600000
@@ -532,6 +738,10 @@ def export_sfx_cues(shots, duration, out_json, profile="vintage_mystery"):
                 cues.append({"type": "pop", "t": round(min(t1 - 0.1, beat_t), 3), "gain": 0.45})
             elif mod == "board":
                 cues.append({"type": "slide", "t": round(t0 + 0.1, 3), "gain": 0.36})
+            elif mod == "diagram":
+                scene = bg_photos[sid].copy()
+                draw_story_diagram(scene, sh, u, beat_p, cx_safe, w, h, is_vert, font_head, font_mono, font_mono_sm)
+
             elif mod == "outro":
                 cues.append({"type": "impact", "t": round(t0 + 0.05, 3), "gain": 0.5})
             if sh.get("stamp"):
@@ -573,9 +783,11 @@ def measure_loudnorm(audio_a, audio_b, filter_pre, target_lufs=-15.0):
 
 def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues_out=None,
                 probe_times=None, strip_spec=None, sfx_wav=None, no_subs=False, loudnorm=False,
-                scenes_dir=None, masthead_default="THE HIMALAYAN ARCHIVE", sfx_profile="vintage_mystery"):
-    w, h = (1080, 1920) if mode == "9:16" else (1280, 720)
+                scenes_dir=None, masthead_default="THE HIMALAYAN ARCHIVE", sfx_profile="vintage_mystery",
+                fps=24, use_score=False, glow=0.0):
+    w, h = (1080, 1920) if mode == "9:16" else (1920, 1080)
     is_vert = mode == "9:16"
+    fps = int(fps)
     scenes_dir = scenes_dir or os.path.join("assets", "scenes")
     os.makedirs(os.path.dirname(out_mp4) or ".", exist_ok=True)
     duration = probe_audio_duration(audio_path)
@@ -602,9 +814,9 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
     if (srt_out or cues_out) and not probe_times and not strip_spec and not out_mp4:
         return
 
-    # Safe zone center for 9:16: x in [60, 960] => center 510; y in [220, 1600]
-    cx_safe = 510 if is_vert else w // 2
-    safe_w = 840 if is_vert else w - 220
+    # Tighter mobile safe zone for 9:16: x in [80, 930] => center 505; y in [220, 1560]
+    cx_safe = 505 if is_vert else w // 2
+    safe_w = 810 if is_vert else w - 260
 
     desk = make_charcoal_desk(w, h)
     dust = make_dust_sheet(w + 180, h + 180)
@@ -624,8 +836,8 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
     for s in shots:
         sid = s["id"]
         mod = s.get("module", "polaroid")
-        if mod in ("title", "photo_full", "map", "explainer", "document", "timeline", "outro"):
-            darken = 0.42 if mod == "title" else 0.58 if mod in ("timeline", "document", "explainer", "outro") else 0.24 if mod == "photo_full" else 0.16
+        if mod in ("title", "photo_full", "map", "explainer", "document", "timeline", "outro", "diagram"):
+            darken = 0.42 if mod == "title" else 0.58 if mod in ("timeline", "document", "explainer", "outro") else 0.62 if mod == "diagram" else 0.24 if mod == "photo_full" else 0.16
             bg_photos[sid] = load_scene_image(sid, w, h, olive_grade=(mod == "newspaper"), darken=darken, scenes_dir=scenes_dir)
         elif mod == "newspaper":
             bg_photos[sid] = load_scene_image(sid, w, h, olive_grade=True, darken=0.52, scenes_dir=scenes_dir)
@@ -677,11 +889,14 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
     font_mast = load_font(44 if is_vert else 34, bold=True, serif=True)
     font_qmark = load_font(120 if is_vert else 92, bold=True, serif=True)
 
-    bed_wav = os.path.join(os.path.dirname(out_mp4) or ".", "ambient_bed.wav")
+    bed_wav = os.path.join(os.path.dirname(out_mp4) or ".", "cinema_score.wav" if use_score else "ambient_bed.wav")
     if not (sfx_wav and os.path.exists(sfx_wav)):
-        synthesize_ambient_bed(bed_wav, duration, [s["t0"] for s in shots], [s.get("transition", "whip") for s in shots], profile=sfx_profile)
+        if use_score:
+            synthesize_cinema_score(bed_wav, duration, [s["t0"] for s in shots], [s.get("transition", "whip") for s in shots])
+        else:
+            synthesize_ambient_bed(bed_wav, duration, [s["t0"] for s in shots], [s.get("transition", "whip") for s in shots], profile=sfx_profile)
 
-    total_frames = int(round(duration * FPS))
+    total_frames = int(round(duration * fps))
     qa_indices = {
         int(total_frames * 0.10): "qa_frame_01.png",
         int(total_frames * 0.35): "qa_frame_02.png",
@@ -689,31 +904,48 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
         int(total_frames * 0.92): "qa_frame_04.png",
         int(total_frames * 0.992): "qa_frame_05.png",
     }
+    # Auto 12-frame full-reel contact sheet covering ~4% to ~96% of the timeline
+    cs_indices = [min(total_frames - 1, max(0, int(total_frames * (0.04 + 0.92 * i / 11.0)))) for i in range(12)]
+    cs_set = set(cs_indices)
+    cs_thumbs = {}
 
     # Optional probe / contact-strip mode (renders stills only, no full MP4 encode)
     probe_only = bool(probe_times or strip_spec)
     bed_input = sfx_wav if (sfx_wav and os.path.exists(sfx_wav)) else bed_wav
-    if not probe_only and bed_input == bed_wav:
-        pass
 
-    bed_gain = "0.42" if (sfx_wav and os.path.exists(sfx_wav)) else "0.75"
-    audio_filter = f"[1:a]volume=1.0[vo];[2:a]volume={bed_gain}[bed];[vo][bed]amix=inputs=2:duration=first:normalize=0[aout]"
-    if not probe_only and loudnorm:
-        stats = measure_loudnorm(
-            audio_path,
-            bed_input,
-            f"[0:a]volume=1.0[vo];[1:a]volume={bed_gain}[bed];[vo][bed]amix=inputs=2:duration=first:normalize=0",
-            target_lufs=-15.0,
+    target_lufs = -14.0 if use_score else -15.0
+    if use_score:
+        # Sidechain-duck warm score cleanly beneath voiceover (-22 dB bed feel)
+        pre_mix_render = (
+            "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo][vk];"
+            "[2:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=-8dB[sc];"
+            "[sc][vk]sidechaincompress=threshold=0.025:ratio=3.5:attack=35:release=500:makeup=1:knee=4[sd];"
+            "[vo][sd]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.92:level=disabled"
         )
+        pre_mix_meas = (
+            "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo][vk];"
+            "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=-8dB[sc];"
+            "[sc][vk]sidechaincompress=threshold=0.025:ratio=3.5:attack=35:release=500:makeup=1:knee=4[sd];"
+            "[vo][sd]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.92:level=disabled"
+        )
+        audio_filter = f"{pre_mix_render}[aout]"
+    else:
+        bed_gain = "0.42" if (sfx_wav and os.path.exists(sfx_wav)) else "0.75"
+        pre_mix_render = f"[1:a]volume=1.0[vo];[2:a]volume={bed_gain}[bed];[vo][bed]amix=inputs=2:duration=first:normalize=0"
+        pre_mix_meas = f"[0:a]volume=1.0[vo];[1:a]volume={bed_gain}[bed];[vo][bed]amix=inputs=2:duration=first:normalize=0"
+        audio_filter = f"{pre_mix_render}[aout]"
+
+    if not probe_only and (loudnorm or use_score):
+        stats = measure_loudnorm(audio_path, bed_input, pre_mix_meas, target_lufs=target_lufs)
         if stats:
             ln = (
-                f"loudnorm=I=-15.0:TP=-1.5:LRA=11:"
+                f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11:"
                 f"measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
                 f"measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:"
                 f"offset={stats['target_offset']}:linear=true,aresample=48000"
             )
-            audio_filter = f"[1:a]volume=1.0[vo];[2:a]volume={bed_gain}[bed];[vo][bed]amix=inputs=2:duration=first:normalize=0,{ln}[aout]"
-            print(f"Loudnorm pass-1 measured {stats['input_i']} LUFS -> normalizing to -15.0 LUFS / -1.5 dBTP", flush=True)
+            audio_filter = f"{pre_mix_render},{ln}[aout]"
+            print(f"Loudnorm pass-1 measured {stats['input_i']} LUFS -> normalizing to {target_lufs} LUFS / -1.5 dBTP", flush=True)
 
     # Keep ffmpeg stderr in a log file (avoids pipe buffer deadlock on long renders!)
     proc = None
@@ -723,13 +955,13 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
         ffmpeg_log_fh = open(ffmpeg_log_path, "wb")
         cmd = [
             "ffmpeg", "-y",
-            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
             "-i", audio_path,
             "-i", bed_input,
             "-filter_complex", audio_filter,
             "-map", "0:v:0", "-map", "[aout]",
             "-c:v", "libx264", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest",
+            "-c:a", "aac", "-b:a", "192k" if use_score else "160k", "-movflags", "+faststart", "-shortest",
             out_mp4,
         ]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=ffmpeg_log_fh, stdout=subprocess.DEVNULL)
@@ -741,14 +973,14 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
         target_frame_map = {}
         if probe_times:
             for ts in [float(x) for x in probe_times.split(",") if x.strip()]:
-                fi = max(0, min(total_frames - 1, int(round(ts * FPS))))
+                fi = max(0, min(total_frames - 1, int(round(ts * fps))))
                 target_frame_map[fi] = f"t{ts:07.2f}.png"
         strip_frames_idx = []
         strip_meta = None
         if strip_spec:
             s0_s, s1_s, n_s = strip_spec.split(":")
             s0, s1, n_st = float(s0_s), float(s1_s), max(2, int(n_s))
-            strip_frames_idx = [max(0, min(total_frames - 1, int(round((s0 + (s1 - s0) * i / (n_st - 1)) * FPS)))) for i in range(n_st)]
+            strip_frames_idx = [max(0, min(total_frames - 1, int(round((s0 + (s1 - s0) * i / (n_st - 1)) * fps)))) for i in range(n_st)]
             strip_meta = (s0, s1, n_st)
         needed = sorted(set(target_frame_map.keys()) | set(strip_frames_idx))
         frame_iter = needed
@@ -766,7 +998,7 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
 
     try:
         for f in frame_iter:
-            t_sec = f / float(FPS)
+            t_sec = f / float(fps)
             shot_idx = 0 if probe_only else shot_idx
             while shot_idx < len(shots) - 1 and t_sec >= shots[shot_idx]["t1"]:
                 shot_idx += 1
@@ -1055,6 +1287,10 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
                     rr = int(130 + 25 * (1.0 - beat_p))
                     draw.ellipse([hub[0] - rr, hub[1] - rr // 2 - 20, hub[0] + rr, hub[1] + rr // 2 + 20], outline=PALETTE["red"], width=6)
 
+            elif mod == "diagram":
+                scene = bg_photos[sid].copy()
+                draw_story_diagram(scene, sh, u, beat_p, cx_safe, w, h, is_vert, font_head, font_mono, font_mono_sm)
+
             elif mod == "outro":
                 scene = bg_photos[sid].copy()
                 draw = ImageDraw.Draw(scene)
@@ -1084,20 +1320,32 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
                 pol = build_polaroid_rgba(card_photos[sid], sh.get("tag", ""), font_mono_sm)
                 paste_with_shadow(scene, pol, cx_safe, int(h * 0.36), angle_deg=tilt)
 
-            # --- CONTINUOUS CAMERA DRIFT (single-pass affine zoom + subtle rotation — ~6x faster!) ---
+            # --- CONTINUOUS FILMED CAMERA DRIFT (smooth ease + handheld breathing + finale pull-back) ---
             is_odd = shot_idx % 2 == 0
-            base_zoom = (1.00 + 0.045 * u) if is_odd else (1.045 - 0.045 * u)
-            eff_zoom = base_zoom + (0.065 * beat_p if mod in ("title", "photo_full", "outro") else 0.0)
-            rot_deg = (-0.35 + 0.70 * u) if is_odd else (0.35 - 0.70 * u)
+            u_e = ease_in_out(u)
+            if mod == "outro":
+                # Dramatic slow finale pull-back revealing the entire closing world
+                base_zoom = 1.12 - 0.12 * u_e
+                eff_zoom = base_zoom
+            else:
+                base_zoom = (1.00 + 0.05 * u_e) if is_odd else (1.05 - 0.05 * u_e)
+                eff_zoom = base_zoom + (0.065 * beat_p if mod in ("title", "photo_full") else 0.0)
+            rot_deg = ((-0.38 + 0.76 * u_e) if is_odd else (0.38 - 0.76 * u_e)) + math.sin(t_sec * 0.75) * 0.12
+            # Gentle handheld breathing pan toward next move direction
+            pan_x = (12.0 * u_e - 6.0) * (1.0 if is_odd else -1.0) + math.sin(t_sec * 0.9) * 3.5
+            pan_y = math.cos(t_sec * 0.65) * 3.0
             inv_s = 1.0 / eff_zoom
             rad = math.radians(rot_deg)
             ca, sa = math.cos(rad) * inv_s, math.sin(rad) * inv_s
             cx_f, cy_f = w * 0.5, h * 0.5
             a_m, b_m = ca, -sa
             d_m, e_m = sa, ca
-            c_m = cx_f - a_m * cx_f - b_m * cy_f
-            f_m = cy_f - d_m * cx_f - e_m * cy_f
+            c_m = cx_f - a_m * cx_f - b_m * cy_f + pan_x
+            f_m = cy_f - d_m * cx_f - e_m * cy_f + pan_y
             frame_img = scene.transform((w, h), Image.Transform.AFFINE, (a_m, b_m, c_m, d_m, e_m, f_m), resample=BILINEAR)
+
+            if glow > 0.0:
+                frame_img = apply_soft_glow(frame_img, glow)
 
             # --- FILM DUST (5.5% @ 12 fps), FLICKER (+/-1.5%), VIGNETTE (68%) in-place ---
             np.copyto(frame_buf, frame_img)
@@ -1107,7 +1355,7 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
             frame_buf *= (1.0 + math.sin(f12 * 3.7) * 0.015)
             frame_buf *= vig_mult
 
-            # --- TRANSITION OUT (last 0.25s) ---
+            # --- TRANSITION OUT (last 0.25s with real directional motion blur on whips!) ---
             if local_t > dur - 0.25:
                 tp = (local_t - (dur - 0.25)) / 0.25
                 tr = sh.get("transition", "whip")
@@ -1116,27 +1364,31 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
                 elif tr == "dip":
                     frame_buf *= (1.0 - tp)
                 else:
-                    # Whip-push charcoal bridge
-                    shift = int(tp * 64)
+                    # Whip-push with directional horizontal motion blur
+                    shift = int(tp * 76)
                     if 0 < shift < w:
                         frame_buf = np.roll(frame_buf, -shift, axis=1)
-                    frame_buf *= (1.0 - 0.62 * math.sin(tp * math.pi))
+                    blur_px = 12.0 * math.sin(tp * math.pi)
+                    if blur_px > 2.0:
+                        frame_buf = apply_directional_blur(frame_buf, blur_px)
+                    frame_buf *= (1.0 - 0.56 * math.sin(tp * math.pi))
 
             np.clip(frame_buf, 0, 255, out=frame_buf)
             final_img = Image.fromarray(frame_buf.astype(np.uint8), "RGB")
 
-            # --- ROMANIZED HINGLISH SUBTITLES (local crop alpha blend inside safe zone) ---
-            sub = "" if no_subs else sh.get("subtitle", "").strip()
-            if not no_subs and sh.get("captions"):
+            # --- ROMANIZED HINGLISH SUBTITLES (skip when no_subs or shot.hide_sub avoids duplicate text!) ---
+            shot_hide_sub = bool(sh.get("hide_sub", False))
+            sub = "" if (no_subs or shot_hide_sub) else sh.get("subtitle", "").strip()
+            if not no_subs and not shot_hide_sub and sh.get("captions"):
                 sub = ""
                 for ct0, ct1, ctxt in sh["captions"]:
                     if ct0 <= t_sec <= ct1:
                         sub = ctxt.strip()
                         break
-            box_x0, box_x1 = (70, 950) if is_vert else (140, w - 140)
-            prog_y = (1576 if is_vert else h - 14)
+            box_x0, box_x1 = (80, 930) if is_vert else (160, w - 160)
+            prog_y = (1552 if is_vert else h - 18)
             if sub:
-                box_y0, box_y1 = (1410, 1558) if is_vert else (h - 115, h - 26)
+                box_y0, box_y1 = (1395, 1538) if is_vert else (h - 122, h - 30)
                 strip = final_img.crop((box_x0, box_y0, box_x1, box_y1)).convert("RGBA")
                 ov = Image.new("RGBA", strip.size, (16, 15, 13, 226))
                 ImageDraw.Draw(ov).rectangle([0, 0, strip.width - 1, strip.height - 1], outline=PALETTE["gold"] + (235,), width=2)
@@ -1168,8 +1420,25 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
             if f in qa_indices:
                 qa_path = os.path.join(os.path.dirname(out_mp4) or ".", qa_indices[f])
                 final_img.save(qa_path)
+            if f in cs_set and f not in cs_thumbs:
+                tw_cs, th_cs = (270, 480) if is_vert else (400, 225)
+                th_img = final_img.resize((tw_cs, th_cs), RESAMPLE)
+                ImageDraw.Draw(th_img).rectangle([0, 0, 96, 28], fill=(16, 15, 13))
+                ImageDraw.Draw(th_img).text((8, 14), f"{t_sec:5.1f}s", fill=PALETTE["gold"], anchor="lm", font=font_mono_sm)
+                cs_thumbs[f] = th_img
 
             proc.stdin.write(final_img.tobytes())
+
+        if not probe_only and cs_thumbs:
+            tw_cs, th_cs = (270, 480) if is_vert else (400, 225)
+            cols, rows = 4, 3
+            sheet = Image.new("RGB", (cols * tw_cs, rows * th_cs), (18, 17, 15))
+            for i, fi in enumerate(cs_indices):
+                if fi in cs_thumbs:
+                    sheet.paste(cs_thumbs[fi], ((i % cols) * tw_cs, (i // cols) * th_cs))
+            cs_path = os.path.join(os.path.dirname(out_mp4) or ".", "contact_sheet_12.jpg")
+            sheet.save(cs_path, quality=88)
+            print(f"Auto 12-frame contact sheet saved: {cs_path}", flush=True)
 
         if probe_only and strip_meta and strip_frames_idx:
             s0, s1, n_st = strip_meta
@@ -1224,6 +1493,9 @@ if __name__ == "__main__":
     parser.add_argument("--scenes", default="assets/scenes", help="Directory containing scene PNG/JPG assets")
     parser.add_argument("--masthead", default="THE HIMALAYAN ARCHIVE", help="Default fictional newspaper masthead")
     parser.add_argument("--sfx-profile", choices=["vintage_mystery", "tech_thriller", "corporate_legal", "none"], default="vintage_mystery", help="Story-matched ambient/SFX profile")
+    parser.add_argument("--fps", type=int, choices=[24, 30], default=24, help="Frame rate (24 cinematic or 30 smooth)")
+    parser.add_argument("--score", action="store_true", help="Synthesize warm low-passed (<2.5kHz) cello + felt-piano cinema score, sidechain-ducked to -14 LUFS stereo")
+    parser.add_argument("--glow", type=float, default=0.0, help="Subtle film highlight glow intensity (0.0 to 0.25, e.g. 0.12)")
     args = parser.parse_args()
     render_reel(
         args.audio, args.shots, args.out, mode=args.mode,
@@ -1231,6 +1503,7 @@ if __name__ == "__main__":
         probe_times=args.probe or None, strip_spec=args.strip or None,
         sfx_wav=args.sfx or None, no_subs=args.no_subs, loudnorm=args.loudnorm,
         scenes_dir=args.scenes, masthead_default=args.masthead, sfx_profile=args.sfx_profile,
+        fps=args.fps, use_score=args.score, glow=args.glow,
     )
     if args.probe or args.strip:
         print("Probe/strip review complete.")

@@ -31,6 +31,15 @@ Create shot-by-shot edit plans or render complete 24 fps "Vintage Dossier" docum
     - **Rising Story Body:** Tight, suspenseful investigative beats with one clear central question and escalating stakes.
     - **Closing Twist + CTA (final 8–12 s):** End with an unexpected reveal, unanswered paradox, or cliffhanger twist — immediately followed by a natural, crisp **Call to Action (CTA)** (for Instagram: *"Agla part miss na ho isliye page ko follow karo — Part Two mein milte hain."* / *"Follow for Part X"*; for YouTube: subscribe + next mystery tease).
 7.  **Mandatory Script Review & Approval Gate:** After writing any script (before moving to voiceover generation, scene image generation, or video rendering), **ALWAYS show the complete script to the user for review and WAIT for explicit approval or edits.** Once the user approves the script, proceed smoothly (still generating per-scene images without per-image approval prompts).
+8.  **Next-Level Cinema Motion, Pacing & Score Standards:**
+    - **Fast Hook Pacing:** In the opening **8 seconds**, switch visual/motion beats every **2–3.5 seconds** (never hold one static opening shot for 7–8+ s). Keep the rest of the reel moving at tight **2.5–4.5 s** beats.
+    - **Filmed Motion (Never Static):** Ease smoothly in and out on every move, keep a gentle handheld breathing pan drift during holds, add **directional motion blur** on fast whips, subtle **soft film glow** (`--glow 0.12`), and end with a **slow dramatic finale pull-back** revealing the connected evidence world. Prefer the companion `cinematic-film` Skia engine for single-world continuous camera glides.
+    - **Full-Bleed Framing + Story Diagrams:** Fill 100% of the screen edge-to-edge with photos/maps/spreads/diagrams (avoid trapping every beat inside tiny boxes). Use the `diagram` module (`elevation`, `line`, `seismograph`, `bars`, `dna`) for animated data moments.
+    - **Never Repeat Phrases:** Show every spoken phrase once on screen. Set `"hide_sub": true` on shots where a document, newspaper, quote, or diagram already displays those exact words.
+    - **Optional Real Photos & Style Refs:** Right after presenting the Beat Table for approval, invite the user to attach **2–4 real photos** or **2–3 style reference screenshots** (optional).
+    - **Tighter `9:16` Text Safe Zone:** Keep essential text inside **`x: 80–930`, `y: 220–1560`** while photos/maps bleed full edge-to-edge.
+    - **Warm Organic Cinema Score (`--score`):** Prefer the deeply low-passed (`< 2.5 kHz`) **warm cello + soft felt-piano** score with **muffled air whooshes (`< 900 Hz`)**, soft paper brush, quiet shutter click, and damped sub-thump — sidechain-ducked smoothly to **`-14 LUFS` stereo**. Strictly avoid raw unfiltered white-noise hiss or shrill metallic risers.
+    - **12-Frame Contact Sheet QA:** Automatically inspect the generated **`contact_sheet_12.jpg`** (4×3 grid covering the whole reel) before delivering any final MP4.
 
 ## Visual Aesthetic and Palette
 

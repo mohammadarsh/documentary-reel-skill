@@ -25,7 +25,8 @@ Create researched, narrated, **H.264/AAC MP4 documentary reels** (`9:16` vertica
 
 - **Retention-Built Scripting & Approval Gate** — asks **YouTube (`16:9`) vs Instagram (`9:16`)** and target duration first, splits Instagram stories into **~1.5-minute (`~85–95 s`) parts**, writes every script with **Hook → Story → Twist + Follow/Subscribe CTA**, and pauses for your **review & approval** before voiceover/visual production.
 - **Automated Pre-Script Research (`research_dossier.py`)** — builds `research/<slug>/research.md`, `sources.json`, and `photos_candidates.json` before you write a single line of narration.
-- **Full Vintage Dossier Renderer (`render_dossier.py`)** — 12 visual modules: `title`, `photo_full`, `polaroid`, `character`, `map`, `newspaper`, `explainer`, `document` (animated redaction bars + stamp slam), `quote`, `timeline` (vertical 35mm film strip), `board` (red-thread evidence board), and `outro`.
+- **Filmed Motion, Diagrams & Organic Cinema Score** — smooth ease-in/ease-out handheld breathing camera drift, **directional motion blur** on fast whips, subtle **soft film glow** (`--glow`), **dramatic finale pull-back**, animated **`diagram` module** (`elevation`, `line`, `seismograph`, `bars`, `dna`), **`30 fps` & true `1920×1080` YouTube HD**, warm low-passed **`< 2.5 kHz` cello + felt-piano score** (`--score`, sidechain-ducked to **`-14 LUFS`**), and auto **`contact_sheet_12.jpg`** QA.
+- **Full Vintage Dossier Renderer (`render_dossier.py`)** — 13 visual modules: `title`, `photo_full`, `polaroid`, `character`, `map`, `newspaper`, `explainer`, `document` (animated redaction bars + stamp slam), `quote`, `timeline` (vertical 35mm film strip), `board` (red-thread evidence board), `diagram`, and `outro`.
 - **Story-Matched Sound Design (No Generic Rain Noise)** — built-in SFX profiles (`vintage_mystery`, `tech_thriller`, `corporate_legal`, `none`) plus per-shot custom `"sfx": [...]` cues exported directly to `build_sfx.py` (`17` procedural cue types + two-pass `-15 LUFS / -1.5 dBTP` loudness normalization).
 - **Fast Preview Before Full Render** — `--probe` exports individual PNG stills and `--strip` creates a 4-column transition contact sheet without encoding the entire MP4.
 - **Flexible Subtitles** — baked mobile-safe captions (`x: 60–960, y: 220–1600` on `9:16`), separate `.srt` export (`--srt`), clean caption-free MP4 (`--no-subs`), or second-pass `burn_captions.py` (`highlighter`, `clean`, `paper`, `redbar`).
@@ -174,7 +175,10 @@ python render_dossier.py \
 | `--audio` | *(required)* | Input voiceover file (`WAV` / `MP3` / `M4A`) |
 | `--shots` | `shots.json` | Shot timeline JSON manifest |
 | `--out` | `output/reel.mp4` | Output H.264/AAC `.mp4` path |
-| `--mode` | `9:16` | `9:16` (`1080×1920`) or `16:9` (`1280×720`) |
+| `--mode` | `9:16` | `9:16` (`1080×1920`) or `16:9` (`1920×1080` Full HD) |
+| `--fps` | `24` | `24` (classic film) or `30` (smooth social motion) |
+| `--score` | off | Synthesize warm `< 2.5 kHz` cello + felt-piano score & `< 900 Hz` muffled whooshes, sidechain-ducked to `-14 LUFS` stereo |
+| `--glow` | `0.0` | Subtle highlight film glow intensity (`0.0–0.25`, e.g. `0.12`) |
 | `--scenes` | `assets/scenes` | Folder containing scene images (`S01.png` / `N01.png`, etc.) |
 | `--masthead` | `THE HIMALAYAN ARCHIVE` | Default fictional newspaper masthead |
 | `--sfx-profile` | `vintage_mystery` | `vintage_mystery`, `tech_thriller`, `corporate_legal`, or `none` |
@@ -217,11 +221,12 @@ For exact cue-by-cue control, add an `"sfx"` array inside any shot in `shots.jso
 2. **Hook → Story → Twist + CTA:** Every script (and every Instagram part) opens with a scroll-stopping hook and ends with a twist/cliffhanger + follow/subscribe CTA.
 3. **Mandatory script approval:** Every generated script is shown for user review and approval before voiceover, image generation, or rendering begins.
 4. **Layout pacing:** ~70% full-frame (`100%`) / ~30% split (`60/40` & `40/60`), never two splits back-to-back, opening and closing on `100%`.
-5. **Mobile `9:16` safe zone:** Keep all headlines, pins, stamps, and subtitles inside `x: 60–960`, `y: 220–1600` on `1080×1920`.
-6. **Never static:** Continuous alternating push/pull drift with subtle `±0.35°` rotation and motion beats every 3–5 seconds (9:16).
-7. **Honest visuals:** Never generate fake AI portraits of real living people or real newspaper logos. Use licensed public-domain/CC photos (credited in `credits.md`), silhouettes, or fictional mastheads.
-8. **Typography safety:** Default to Romanized Hinglish / English with `Georgia`, `Courier New Bold`, and `Arial` when Pillow lacks `libraqm`/HarfBuzz Devanagari shaping.
-9. **AI corner trim:** Automatically trims `5.5%` off bottom and right edges before framing scene images into Polaroids.
+5. **Mobile `9:16` safe zone:** Keep essential text, pins, stamps, and subtitles inside `x: 80–930`, `y: 220–1560` on `1080×1920` while photos/maps bleed edge-to-edge.
+6. **Never static + fast hook clock:** Switch opening-8s beats every `2–3.5 s` (`2.5–4.5 s` body beats), smooth ease-in/out handheld breathing drift, directional motion blur on whips, dramatic finale pull-back, and auto `contact_sheet_12.jpg` QA before delivery.
+7. **Never repeat text:** Set `"hide_sub": true` on shots where a newspaper, quote, document, or diagram already displays the spoken words.
+8. **Honest visuals:** Never generate fake AI portraits of real living people or real newspaper logos. Use licensed public-domain/CC photos (credited in `credits.md`), silhouettes, or fictional mastheads.
+9. **Typography safety:** Default to Romanized Hinglish / English with `Georgia`, `Courier New Bold`, and `Arial` when Pillow lacks `libraqm`/HarfBuzz Devanagari shaping.
+10. **AI corner trim:** Automatically trims `5.5%` off bottom and right edges before framing scene images into Polaroids.
 
 ---
 
