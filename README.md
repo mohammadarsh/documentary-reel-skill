@@ -221,19 +221,34 @@ For exact cue-by-cue control, add an `"sfx"` array inside any shot in `shots.jso
 
 ---
 
-## Pushing This Repo to GitHub
+## Easy Guide for Non-Technical Users (Use Directly in Gemini)
 
-1. Install **Git** (if not installed on Windows: `winget install Git.Git`).
-2. Create an empty repository on GitHub (e.g., `https://github.com/mohammadarsh/documentary-reel-skill`).
-3. Run from this folder:
-   ```powershell
-   git init
-   git add .
-   git commit -m "Initial release: Vintage Dossier documentary skill + research + SFX profiles"
-   git branch -M main
-   git remote add origin https://github.com/mohammadarsh/documentary-reel-skill.git
-   git push -u origin main
+No coding or editing software experience needed. Just paste these prompts into **Gemini / Google Antigravity** (or any AI assistant with this skill loaded) one step at a time:
+
+1. **Install the skill once** (ask your assistant or paste one line in terminal):
+   ```bash
+   gemini extensions install https://github.com/mohammadarsh/documentary-reel-skill
    ```
+   *(Using Google Antigravity? Just open this repository folder, or run `npx skills add mohammadarsh/documentary-reel-skill` once.)*
+
+2. **Step 1 — Pick a topic & get your script:**
+   > `"Research <YOUR TOPIC> and write a Part 1 documentary script in conversational Hinglish (calm investigative tone, ready for voiceover). Also give me a short voiceover style prompt."`
+
+3. **Step 2 — Make your voiceover audio:**
+   - Copy the script into your favorite voiceover/TTS tool (e.g., ElevenLabs, Google AI Studio, or record your own voice).
+   - Paste the voiceover style prompt your assistant gave you.
+   - Save the audio file inside the `Voice/` folder as `my_story_part1.wav` (or `.mp3`).
+
+4. **Step 3 — Let the AI build & render your complete MP4 video:**
+   > `"Use the crime-doc-dossier-editor skill to create a 9:16 documentary reel from Voice/my_story_part1.wav. Generate matching black-and-white archival visuals, match the sound effects to the story mood (no rain hiss for modern stories), preview key frames, and render a final MP4 inside output/."`
+
+5. **Download & post your video:**
+   - Open the `output/` folder and grab your finished **`.mp4`** video (ready for Instagram Reels, YouTube Shorts, or X — plus an optional **`.srt`** subtitle file for YouTube).
+
+**Tips for beginners:**
+- Want **horizontal YouTube video** instead of vertical Reels? Just say `"make it 16:9 YouTube format"`.
+- Want **pure English or Hindi** instead of Hinglish? Just say `"write it in English"` (or `"Hindi"`).
+- Want to **check the look before rendering**? Say `"show me preview frames first"`.
 
 ---
 
