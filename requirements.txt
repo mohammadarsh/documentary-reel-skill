@@ -7,6 +7,7 @@ numpy>=1.24
 skia-python>=87.6      # Companion continuous-camera Skia engine (tested with 144.1)
 scipy>=1.10            # Optional: faster SFX rendering in build_sfx.py
 
-# Optional voice/transcription utilities used in Hinglish workflows:
+# Optional voice/transcription utilities used in Hinglish & vintage-documentary workflows:
 # edge-tts
-# faster-whisper
+faster-whisper>=1.0    # Word-level timestamping for vintage-documentary/scripts/transcribe.py
+# imageio-ffmpeg       # Fallback if system ffmpeg is not on PATH

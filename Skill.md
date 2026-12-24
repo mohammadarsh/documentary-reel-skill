@@ -574,3 +574,8 @@ Complete runnable starter code (1080x1920 vertical 9:16 at 24 fps; pass `--mode 
   - **Vertical 9:16 safe zones:** Platform UI covers top ~220 px, bottom ~320 px, and right ~120 px on `1080x1920`. Keep headlines, stamps, pins, and subtitles inside `x: 60-960`, `y: 220-1600`, enlarge text by ~20%, and trigger a motion beat every 3 to 5 seconds.
   - **AI corner watermarks / sparkles:** Always crop 5 to 6% off the bottom and right edges before placing any generated scene image inside a Polaroid or broadsheet frame.
   - **Memory & ffmpeg safety:** Stream RGB24 bytes directly to `ffmpeg` `stdin` rather than saving thousands of intermediate PNG frames to disk, and always inspect the 4 exported QA PNGs before handing the MP4 to the user.
+
+## Companion Skills
+
+  - `skills/cinematic-film/` (`.agents/skills/cinematic-film/`): One-world Skia continuous-camera engine, vector maps, 17-cue `build_sfx.py`, `mix_soundtrack.py`, and `burn_captions.py`.
+  - `skills/vintage-documentary/` (`.agents/skills/vintage-documentary/`): Dedicated 16:9 (`1920x1080`, 30 fps) sepia/archival history engine (`desk`, `living` 2.5D + smoke, `postcard`, `title`, `plates`, `year`, `endcard`, `grid` shatter, `tvoff`, `faster-whisper` `transcribe.py`, and 70 BPM piano/strings/taiko score), plus `references/viral-topic-research.md` (2-stage YouTube viral topic scoring & script generator) and `references/social-media-delivery.md` (mandatory cover/thumbnail + emoji-free Reel/Shorts `TITLE`/`CAPTION`/`HASHTAGS` post text generator).

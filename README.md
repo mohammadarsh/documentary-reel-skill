@@ -24,7 +24,7 @@ Create researched, narrated, **H.264/AAC MP4 documentary reels** (`9:16` vertica
 ## Features at a Glance
 
 - **Retention-Built Scripting & Approval Gate** — asks **YouTube (`16:9`) vs Instagram (`9:16`)** and target duration first, splits Instagram stories into **~1.5-minute (`~85–95 s`) parts**, writes every script with **Hook → Story → Twist + Follow/Subscribe CTA**, and pauses for your **review & approval** before voiceover/visual production.
-- **Automated Pre-Script Research (`research_dossier.py`)** — builds `research/<slug>/research.md`, `sources.json`, and `photos_candidates.json` before you write a single line of narration.
+- **Automated Pre-Script Research (`research_dossier.py`) & Viral Topic Finder (`viral-topic-research.md`)** — builds `research/<slug>/research.md`, `sources.json`, and `photos_candidates.json`, plus a 2-stage YouTube viral topic scorer (Top 5 ranked by 6 factors → full verified 8–12 min script + Fact-Check List + YouTube Pack).
 - **Filmed Motion, Diagrams & Organic Cinema Score** — smooth ease-in/ease-out handheld breathing camera drift, **directional motion blur** on fast whips, subtle **soft film glow** (`--glow`), **dramatic finale pull-back**, animated **`diagram` module** (`elevation`, `line`, `seismograph`, `bars`, `dna`), **`30 fps` & true `1920×1080` YouTube HD**, warm low-passed **`< 2.5 kHz` cello + felt-piano score** (`--score`, sidechain-ducked to **`-14 LUFS`**), and auto **`contact_sheet_12.jpg`** QA.
 - **Full Vintage Dossier Renderer (`render_dossier.py`)** — 13 visual modules: `title`, `photo_full`, `polaroid`, `character`, `map`, `newspaper`, `explainer`, `document` (animated redaction bars + stamp slam), `quote`, `timeline` (vertical 35mm film strip), `board` (red-thread evidence board), `diagram`, and `outro`.
 - **Story-Matched Sound Design (No Generic Rain Noise)** — built-in SFX profiles (`vintage_mystery`, `tech_thriller`, `corporate_legal`, `none`) plus per-shot custom `"sfx": [...]` cues exported directly to `build_sfx.py` (`17` procedural cue types + two-pass `-15 LUFS / -1.5 dBTP` loudness normalization).
@@ -96,7 +96,8 @@ python skills/cinematic-film/scripts/check_setup.py
 ├── jensen_huang_script.md             # Sample 5-part Hinglish investigative tech/legal script
 ├── skills/
 │   ├── crime-doc-dossier-editor/      # Main Vintage Dossier skill (SKILL.md)
-│   └── cinematic-film/                # Companion Skia engine + 16 pipeline scripts
+│   ├── cinematic-film/                # Companion Skia engine + 16 pipeline scripts
+│   └── vintage-documentary/           # Companion 16:9 sepia/archival history engine (4 looks, piano+strings+taiko score)
 └── .agents/
     └── skills/                        # Auto-loaded workspace mirror for Antigravity
 ```
@@ -227,6 +228,7 @@ For exact cue-by-cue control, add an `"sfx"` array inside any shot in `shots.jso
 8. **Honest visuals:** Never generate fake AI portraits of real living people or real newspaper logos. Use licensed public-domain/CC photos (credited in `credits.md`), silhouettes, or fictional mastheads.
 9. **Typography safety:** Default to Romanized Hinglish / English with `Georgia`, `Courier New Bold`, and `Arial` when Pillow lacks `libraqm`/HarfBuzz Devanagari shaping.
 10. **AI corner trim:** Automatically trims `5.5%` off bottom and right edges before framing scene images into Polaroids.
+11. **Social media finishing (Cover/Thumbnail → Post Text):** Every finished video concludes with a platform-matched **Cover Photo (`1080×1920` Reel cover) or Thumbnail (`1280×720` YouTube `16:9`)**, followed immediately by copy-ready, emoji-free **`TITLE` / `CAPTION` / `HASHTAGS`** post text saved as `<Topic>_PartX_Post_Text.txt` (`references/social-media-delivery.md`).
 
 ---
 

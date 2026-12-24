@@ -12,6 +12,7 @@ Create shot-by-shot edit plans or render complete 24 fps "Vintage Dossier" docum
   - The user asks to build a Vintage Dossier edit plan, Hinglish voiceover script, or shot list for a true-crime, mystery, history, or investigative explainer story (Indian or worldwide).
   - The user provides a script and voiceover audio (WAV/MP3/M4A/OGG) and asks to render a finished MP4 documentary video (1080x1920 vertical 9:16 or 1280x720 / 1920x1080 16:9).
   - The user wants archival photo sets, documentary anime plates, red-thread boards, vintage newspaper scenes, or timeline layouts in this aesthetic.
+  - The user asks for Instagram Reel captions, YouTube Shorts descriptions, post text, titles, or hashtags for documentary, history, mystery, or multi-part explainer videos (see `references/social-media-delivery.md`).
 
 ## Standing User Preferences (Apply to EVERY Story Automatically)
 
@@ -40,6 +41,7 @@ Create shot-by-shot edit plans or render complete 24 fps "Vintage Dossier" docum
     - **Tighter `9:16` Text Safe Zone:** Keep essential text inside **`x: 80–930`, `y: 220–1560`** while photos/maps bleed full edge-to-edge.
     - **Warm Organic Cinema Score (`--score`):** Prefer the deeply low-passed (`< 2.5 kHz`) **warm cello + soft felt-piano** score with **muffled air whooshes (`< 900 Hz`)**, soft paper brush, quiet shutter click, and damped sub-thump — sidechain-ducked smoothly to **`-14 LUFS` stereo**. Strictly avoid raw unfiltered white-noise hiss or shrill metallic risers.
     - **12-Frame Contact Sheet QA:** Automatically inspect the generated **`contact_sheet_12.jpg`** (4×3 grid covering the whole reel) before delivering any final MP4.
+9.  **Mandatory Social Media Finishing (Cover/Thumbnail → Post Text):** Always finish every completed video package for its target social media platform by (a) creating the **Cover Photo (`1080×1920`, centered in the `1:1`/`4:5` grid safe zone for Instagram Reels / Shorts)** or **Thumbnail (`1280×720` for YouTube `16:9`)** first, and (b) immediately generating copy-ready, emoji-free **Social Media Post Text** (`TITLE`, `CAPTION`, `HASHTAGS` saved as `output/<Topic>_PartX_Post_Text.txt` and displayed) following `references/social-media-delivery.md`. Also follow `references/social-media-delivery.md` directly whenever the user asks for Reel captions, Shorts descriptions, titles, or hashtags.
 
 ## Visual Aesthetic and Palette
 
@@ -97,6 +99,7 @@ When the user provides a script and voiceover audio (e.g., `roopkund_part1.wav`)
 5.  **Synthesize vintage audio bed:** Never download external sound URLs. Synthesize a subtle warm drone (36.7 Hz / 55 Hz low-passed), sparse vinyl crackle, and timed transition whooshes/booms/stamps in pure NumPy into `output/ambient_bed.wav`, then mix cleanly beneath the voiceover (`amix=inputs=2:duration=first:normalize=0`).
 6.  **Render 24 fps MP4 via stdin pipe:** Pipe raw RGB24 frames directly from Python into `ffmpeg` (`-c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart`) to `output/reel.mp4` at `1080x1920` (9:16) or `1280x720` (16:9). Do not write thousands of temporary PNG frames to disk.
 7.  **Visual QA inspection:** Automatically export 4 keyframe PNGs (`output/qa_frame_01.png` to `output/qa_frame_04.png` across ~10%, 35%, 65%, 90% of the timeline) and visually inspect them to confirm crisp typography, no clipped corners or tofu glyphs, balanced safe zones, subtle dust, and consistent sepia treatment before reporting completion.
+8.  **Social Media Delivery (Cover/Thumbnail + Post Text):** After QA passes, always generate the platform-matched **Cover Photo / Thumbnail** (`1080×1920` Reel cover or `1280×720` YouTube thumbnail), then write and save the emoji-free **Post Text** (`TITLE`, `CAPTION`, `HASHTAGS`) as `output/<Topic>_PartX_Post_Text.txt` and display it using `references/social-media-delivery.md`.
 
 ## Starter Project Folder Layout
 
@@ -592,6 +595,8 @@ This workspace also includes the companion [cinematic-film](../cinematic-film/SK
 | **Sidechain & LUFS mixer** | `.agents/skills/cinematic-film/scripts/mix_soundtrack.py` | Mix voice + SFX + optional score with sidechain ducking, 2.4 kHz presence EQ dip, two-pass `-15 LUFS / -1.5 dBTP` loudness normalization, and `--stems` verification |
 | **4-style captions & SRT export** | `.agents/skills/cinematic-film/scripts/captions.py`, `burn_captions.py` | Burn second-pass `highlighter`, `clean`, `paper`, or `redbar` captions in parallel or export `.srt` without re-rendering video |
 | **Skia continuous-camera engine** | `.agents/skills/cinematic-film/scripts/engine.py`, `render.py` | Alternative one-world continuous-camera Skia engine (`wall`, `slate`, `charcoal`, `paper`, `studio`, `blueprint`, `night`) with memory-safe parallel workers, `--probe`, `--strip`, and `--cues` |
+| **Vintage/Sepia 16:9 history engine** | `.agents/skills/vintage-documentary/SKILL.md`, `scripts/render.py`, `scripts/sound.py` | Dedicated 16:9 (`1920x1080`, 30 fps) archival sepia documentary engine: `desk` photo push-in, 2.5D `living` photos with smoke, `postcard` parchment + postmark, `title`/`plates` glass plates + chalk rings + 3D `bfly` fly-in, `year` digits + light leaks + `grid` shatter, CRT `tvoff` endcard, `faster-whisper` word timestamps (`transcribe.py`), and 70 BPM D-minor piano/strings/taiko score |
+| **Viral history topic & script master** | `.agents/skills/vintage-documentary/references/viral-topic-research.md` | 2-stage YouTube producer workflow: Stage 1 scores 20 real history topics on 6 viral factors and outputs Top 5 (waits for `1–5` or `MORE`); Stage 2 writes the verified 8–12 min chaptered script, Fact-Check List, and YouTube Pack |
 
 ### New Optional Flags Added to `render_dossier.py`
 
