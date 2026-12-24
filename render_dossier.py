@@ -598,6 +598,535 @@ def apply_soft_glow(img, strength=0.14):
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
 
 
+# ================================================================
+# Ported Vintage Documentary Looks (desk, living, postcard, plates,
+# vintage_title, year, endcard, blurwash, bfly, grid, tvoff)
+# ================================================================
+_VDOC_HAND = [
+    "My dearest, the summer has been long and the archive is quiet now,",
+    "we wait each evening for word that does not come,",
+    "the files are stacked and numbered by the window,",
+    "I keep your letters folded inside the ledger,",
+    "they say it will all be clear soon, though no one knows when,",
+    "write to me when you can, even a single line,",
+]
+
+
+def _vdoc_font_dir():
+    here = os.path.dirname(os.path.abspath(__file__))
+    for rel in (
+        os.path.join(here, "skills", "vintage-documentary", "assets", "fonts"),
+        os.path.join(here, ".agents", "skills", "vintage-documentary", "assets", "fonts"),
+        os.path.join("skills", "vintage-documentary", "assets", "fonts"),
+        os.path.join(".agents", "skills", "vintage-documentary", "assets", "fonts"),
+    ):
+        if os.path.isdir(rel):
+            return rel
+    return None
+
+
+def _vdoc_font(name, size, wght=None):
+    fdir = _vdoc_font_dir()
+    if fdir:
+        p = os.path.join(fdir, name)
+        if os.path.exists(p):
+            try:
+                f = ImageFont.truetype(p, max(8, int(size)))
+                if wght:
+                    try:
+                        f.set_variation_by_axes([wght])
+                    except Exception:
+                        pass
+                return f
+            except OSError:
+                pass
+    is_bold = bool(wght and wght >= 650)
+    if "Cinzel" in name or "Pinyon" in name:
+        return load_font(size, bold=is_bold, serif=True)
+    if "SpecialElite" in name:
+        return load_font(size, bold=False, mono=True)
+    return load_font(size, bold=is_bold, serif=False)
+
+
+def _vdoc_noise(h, w, scale, seed):
+    r = np.random.default_rng(seed).random((max(2, h // scale + 2), max(2, w // scale + 2))).astype(np.float32)
+    return np.asarray(Image.fromarray((r * 255).astype(np.uint8)).resize((w, h), BICUBIC), np.float32) / 255.0
+
+
+def _vdoc_fbm(h, w, seed, scales=(500, 200, 70, 20, 5), amps=(0.35, 0.25, 0.18, 0.12, 0.1)):
+    return sum(a * _vdoc_noise(h, w, s, seed + i) for i, (s, a) in enumerate(zip(scales, amps))) / sum(amps)
+
+
+def _vdoc_to_img(a):
+    return Image.fromarray((np.clip(a, 0.0, 1.0) * 255.0).astype(np.uint8))
+
+
+def _vdoc_arr(im):
+    return np.asarray(im, np.float32) / 255.0
+
+
+def _vdoc_with_alpha(im, k):
+    im = im.copy()
+    k = clamp(k, 0.0, 1.0)
+    im.putalpha(im.getchannel("A").point(lambda v: int(v * k)))
+    return im
+
+
+def _vdoc_grade(img, mode="sepia", contrast=1.05, fade=0.0, trim_br=True):
+    if trim_br and img.width > 40 and img.height > 40:
+        img = img.crop((0, 0, int(img.width * 0.945), int(img.height * 0.945)))
+    a = _vdoc_arr(img.convert("L"))
+    lo, hi = np.percentile(a, 1), np.percentile(a, 99.3)
+    a = np.clip((a - lo) / (hi - lo + 1e-6), 0.0, 1.0)
+    a = np.clip((a - 0.5) * contrast + 0.5, 0.0, 1.0)
+    a = fade * 0.5 + (1.0 - fade) * a
+    t = a[..., None]
+    if mode == "bw":
+        c = 0.05 + 0.88 * np.concatenate([t * 1.0, t * 0.985, t * 0.96], -1)
+    else:
+        sh = np.array([0x3E, 0x2A, 0x18]) / 255.0
+        md = np.array([0xB0, 0x86, 0x50]) / 255.0
+        hi_c = np.array([0xE8, 0xCD, 0xA0]) / 255.0
+        c = np.where(t < 0.5, sh + (md - sh) * (t / 0.5), md + (hi_c - md) * ((t - 0.5) / 0.5))
+    return _vdoc_to_img(c)
+
+
+def _vdoc_shadowed(card, off=(12, 16), blur=14, op=0.55):
+    pad = blur * 3
+    out = Image.new("RGBA", (card.width + 2 * pad + abs(off[0]), card.height + 2 * pad + abs(off[1])), (0, 0, 0, 0))
+    sh = Image.new("RGBA", card.size, (0, 0, 0, 0))
+    sh.putalpha(card.getchannel("A").point(lambda v: int(v * op)))
+    out.alpha_composite(sh, (pad + off[0], pad + off[1]))
+    out = out.filter(ImageFilter.GaussianBlur(blur))
+    out.alpha_composite(card, (pad, pad))
+    return out
+
+
+def _vdoc_framed(img, w, border=0.045, color=(232, 218, 188), radius=14, seed=1, worn=True):
+    h = max(16, int(img.height * w / max(1, img.width)))
+    ph = img.resize((w, h), RESAMPLE)
+    b = max(4, int(w * border))
+    w2, h2 = w + 2 * b, h + 2 * b
+    n = _vdoc_fbm(h2, w2, seed, (90, 25, 6), (0.5, 0.3, 0.2))
+    card = _vdoc_to_img(np.ones((h2, w2, 3), np.float32) * (np.array(color) / 255.0) * (0.84 + 0.2 * n)[..., None]).convert("RGBA")
+    pa = _vdoc_arr(ph.convert("RGB"))
+    yy, xx = np.mgrid[0:h, 0:w]
+    e = np.minimum.reduce([xx, yy, w - 1 - xx, h - 1 - yy]).astype(np.float32)
+    pa *= (0.86 + 0.14 * np.clip(e / 25.0, 0.0, 1.0))[..., None]
+    card.paste(_vdoc_to_img(pa), (b, b))
+    mask = Image.new("L", (w2, h2), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w2 - 1, h2 - 1], radius, fill=255)
+    if worn:
+        m = _vdoc_arr(mask)
+        yy, xx = np.mgrid[0:h2, 0:w2]
+        d = np.minimum.reduce([xx, yy, w2 - 1 - xx, h2 - 1 - yy]).astype(np.float32)
+        m = np.where(d < 5, m * (_vdoc_noise(h2, w2, 4, seed + 9) > (0.55 - d * 0.1)), m)
+        mask = _vdoc_to_img(m)
+    card.putalpha(mask)
+    return _vdoc_shadowed(card), (w2, h2)
+
+
+def _vdoc_cam(img, cx, cy, z, ang=0.0, size=(1920, 1080)):
+    c, s = math.cos(ang), math.sin(ang)
+    z = max(0.05, float(z))
+    a, bb, d, e = c / z, -s / z, s / z, c / z
+    bil = Image.Resampling.BILINEAR if hasattr(Image, "Resampling") else Image.BILINEAR
+    return img.transform(size, Image.Transform.AFFINE, (a, bb, cx - size[0] / 2 * a - size[1] / 2 * bb, d, e, cy - size[0] / 2 * d - size[1] / 2 * e), resample=bil)
+
+
+def _vdoc_put(canvas, layer, cx, cy, scale=1.0, ang=0.0, alpha=1.0):
+    l = layer
+    if abs(scale - 1.0) > 1e-3:
+        l = l.resize((max(1, int(l.width * scale)), max(1, int(l.height * scale))), BICUBIC)
+    if abs(ang) > 1e-2:
+        l = l.rotate(ang, BICUBIC, expand=True)
+    if alpha < 0.999:
+        l = _vdoc_with_alpha(l, alpha)
+    canvas.paste(l, (int(cx - l.width / 2), int(cy - l.height / 2)), l)
+
+
+def _vdoc_label(text, size=40, rot=0.0):
+    f = _vdoc_font("SpecialElite.ttf", size)
+    tw = int(f.getlength(text))
+    asc, desc = f.getmetrics()
+    pw, ph = tw + 40, asc + desc + 20
+    strip = np.ones((ph, pw, 3), np.float32) * np.array([110, 74, 44]) / 255.0 * (0.85 + 0.25 * _vdoc_fbm(ph, pw, 3, (40, 10, 3), (0.5, 0.3, 0.2)))[..., None]
+    im = _vdoc_to_img(strip).convert("RGBA")
+    im.putalpha(228)
+    ImageDraw.Draw(im).text((20, 9), text, font=f, fill=(242, 228, 202, 255))
+    im = _vdoc_shadowed(im, off=(5, 7), blur=6, op=0.5)
+    return im.rotate(rot, BICUBIC, expand=True) if rot else im
+
+
+def _vdoc_handwriting(canvas, color, alpha, seed, size=48, step=78, rot=-3):
+    rng = np.random.default_rng(seed)
+    f = _vdoc_font("PinyonScript.ttf", size)
+    lay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    n_h = len(_VDOC_HAND)
+    for i in range(canvas.height // step + 1):
+        txt = _VDOC_HAND[(i + seed) % n_h] + " " + _VDOC_HAND[(i + seed + 3) % n_h]
+        d.text((36 + int(rng.integers(-28, 28)), 28 + i * step), txt, font=f, fill=color + (int(255 * alpha),))
+    canvas.alpha_composite(lay.rotate(rot, BICUBIC))
+
+
+def _vdoc_parchment(w, h, seed=3, stamp=("ARCHIVE", "1942")):
+    n = _vdoc_fbm(h, w, seed)
+    yy, xx = np.mgrid[0:h, 0:w]
+    r = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
+    base = np.array([0.74, 0.53, 0.29])[None, None] * (0.70 + 0.42 * n)[..., None] * np.clip(1.08 - 0.42 * r ** 1.6, 0.0, 1.1)[..., None]
+    rng = np.random.default_rng(seed)
+    st = np.zeros((h, w), np.float32)
+    for _ in range(9):
+        cx, cy, rr = int(rng.integers(0, w)), int(rng.integers(0, h)), int(rng.integers(60, 260))
+        st += 0.12 * np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * rr ** 2)))
+    im = _vdoc_to_img(base * (1 - st)[..., None]).convert("RGBA")
+    _vdoc_handwriting(im, (58, 34, 14), 0.40, seed)
+    lay = Image.new("RGBA", (860, 200), (0, 0, 0, 0))
+    ImageDraw.Draw(lay).text((0, 0), "Carte Postale", font=_vdoc_font("PinyonScript.ttf", 136), fill=(70, 42, 20, 62))
+    im.alpha_composite(lay.rotate(90, expand=True), (36, max(40, h - 920)))
+    if stamp and (stamp[0] or stamp[1]):
+        pm = Image.new("RGBA", (240, 240), (0, 0, 0, 0))
+        d = ImageDraw.Draw(pm)
+        d.ellipse([8, 8, 232, 232], outline=(70, 42, 20, 78), width=5)
+        d.ellipse([28, 28, 212, 212], outline=(70, 42, 20, 56), width=3)
+        f = _vdoc_font("SpecialElite.ttf", 34)
+        d.text((120, 96), str(stamp[0])[:10], font=f, fill=(70, 42, 20, 82), anchor="mm")
+        d.text((120, 148), str(stamp[1])[:10], font=f, fill=(70, 42, 20, 82), anchor="mm")
+        im.alpha_composite(pm.rotate(-12, expand=True), (max(20, w - 420), 50))
+    return im.convert("RGB")
+
+
+def _vdoc_grunge(w, h, seed=5):
+    n = _vdoc_fbm(h, w, seed)
+    n2 = _vdoc_noise(h, w, 3, seed + 20)
+    im = _vdoc_to_img(np.array([0.105, 0.072, 0.048])[None, None] * (0.6 + 0.9 * n)[..., None] * (0.92 + 0.12 * n2)[..., None]).convert("RGBA")
+    d = ImageDraw.Draw(im)
+    rng = np.random.default_rng(seed)
+    for _ in range(40):
+        x, y = int(rng.integers(0, w)), int(rng.integers(0, h))
+        pts = [(x, y)]
+        for _ in range(12):
+            x += int(rng.integers(-40, 40))
+            y += int(rng.integers(-40, 40))
+            pts.append((x, y))
+        d.line(pts, fill=(5, 3, 2, 120), width=2)
+    _vdoc_handwriting(im, (150, 105, 65), 0.28, seed, size=50, step=84)
+    return im.convert("RGB")
+
+
+def _vdoc_wood_desk(w, h, seed=9):
+    r = np.random.default_rng(seed)
+    g = np.asarray(Image.fromarray((r.random((max(4, h // 3), 18)) * 255).astype(np.uint8)).resize((w, h), BICUBIC), np.float32) / 255.0
+    g2 = _vdoc_noise(h, w, 2, seed + 1)
+    yy = np.mgrid[0:h, 0:w][0]
+    seam = 1.0 - 0.55 * np.exp(-((yy % 340) - 2) ** 2 / 8.0)
+    v = (0.55 + 0.45 * np.sin(g * 18 + yy / 40.0) * 0.5 + 0.25 * g) * (0.9 + 0.1 * g2) * seam
+    return _vdoc_to_img((np.array([0.24, 0.15, 0.09])[None, None] + np.array([0.20, 0.13, 0.08])[None, None] * v[..., None]) * 0.85)
+
+
+def _vdoc_glasses():
+    im = Image.new("RGBA", (420, 180), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for cx in (100, 310):
+        d.ellipse([cx - 80, 30, cx + 80, 160], outline=(176, 140, 80, 255), width=8)
+        d.ellipse([cx - 70, 40, cx + 30, 100], fill=(255, 255, 255, 18))
+    d.arc([170, 60, 240, 120], 200, 340, fill=(176, 140, 80, 255), width=8)
+    return _vdoc_shadowed(im, off=(16, 20), blur=10, op=0.6).rotate(18, BICUBIC, expand=True)
+
+
+def _vdoc_gold_leaf(w, h, seed=31):
+    n = _vdoc_fbm(h, w, seed, (220, 80, 25, 6), (0.4, 0.3, 0.2, 0.1))
+    v = _vdoc_noise(h, w, 3, seed + 5)
+    return _vdoc_to_img(np.array([0.62, 0.45, 0.18])[None, None] + np.array([0.35, 0.30, 0.18])[None, None] * n[..., None] + 0.08 * v[..., None])
+
+
+def _vdoc_smoke_sprite(seed, s=280):
+    n = _vdoc_fbm(s, s, seed, (90, 40, 15, 6), (0.4, 0.3, 0.2, 0.1))
+    yy, xx = np.mgrid[0:s, 0:s]
+    r = np.sqrt((xx - s / 2) ** 2 + (yy - s / 2) ** 2) / (s / 2)
+    a = np.clip((n - 0.35) * 2.2, 0.0, 1.0) * np.clip(1.0 - r, 0.0, 1.0) ** 1.5
+    return Image.fromarray((np.dstack([np.full((s, s), 0.80), np.full((s, s), 0.78), np.full((s, s), 0.75), np.clip(a * 0.92, 0.0, 1.0)]) * 255).astype(np.uint8))
+
+
+def _vdoc_smoke_layer(base_rgba, t, sources, sprites):
+    for i, src in enumerate(sources):
+        sx, sy = src[0], src[1]
+        sc = src[2] if len(src) > 2 else 0.85
+        for j in range(6):
+            ph = (t * 0.22 + j / 6.0 + i * 0.13) % 1.0
+            _vdoc_put(
+                base_rgba,
+                sprites[(i + j) % len(sprites)],
+                sx + 55 * ph + 14 * math.sin(j + t),
+                sy - 480 * sc * ph,
+                scale=sc * (0.5 + 1.35 * ph),
+                ang=j * 40 + t * 8,
+                alpha=math.sin(math.pi * ph) * 0.85,
+            )
+
+
+def _vdoc_leaks(fr, t, k=0.34):
+    w, h = fr.size
+    a = _vdoc_arr(fr)
+    yy, xx = np.mgrid[0:h:4, 0:w:4]
+    out = np.zeros((yy.shape[0], yy.shape[1], 3), np.float32)
+    blobs = (
+        ((0.56, 0.16, 0.42), w * 0.85, h * 0.12, max(w, h) * 0.28, 0.0),
+        ((0.88, 0.48, 0.18), w * 0.10, h * 0.88, max(w, h) * 0.32, 1.7),
+    )
+    for col, cx, cy, rr, ph in blobs:
+        x = cx + 120 * math.sin(t * 0.5 + ph)
+        y = cy + 80 * math.cos(t * 0.4 + ph)
+        out += np.array(col) * np.exp(-(((xx * 4 - x) ** 2 + (yy * 4 - y) ** 2) / (2 * rr ** 2)))[..., None] * (0.7 + 0.3 * math.sin(t * 1.3 + ph))
+    out = np.asarray(_vdoc_to_img(out).resize((w, h), Image.Resampling.BILINEAR if hasattr(Image, "Resampling") else Image.BILINEAR), np.float32) / 255.0 * k
+    return _vdoc_to_img(1.0 - (1.0 - a) * (1.0 - out))
+
+
+def _vdoc_particles(fr, t, plist):
+    w, h = fr.size
+    lay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    c = (255, 255, 255, 140)
+    for (fx, fy, k, vx, vy) in plist:
+        px = (fx * w + vx * t) % w
+        py = (fy * h + vy * t) % h
+        if k == 0:
+            d.line([(px - 7, py), (px + 7, py)], fill=c, width=2)
+            d.line([(px, py - 7), (px, py + 7)], fill=c, width=2)
+        elif k == 1:
+            d.polygon([(px, py - 6), (px + 6, py + 5), (px - 6, py + 5)], fill=c)
+        else:
+            d.ellipse([px - 6, py - 6, px + 6, py + 6], outline=c, width=2)
+    out = fr.convert("RGBA")
+    out.alpha_composite(lay)
+    return out.convert("RGB")
+
+
+def _vdoc_chalk_ring(lay, cx, cy, rx, ry, frac, ring_rng, ang=-8):
+    if frac <= 0.02:
+        return
+    pts = []
+    n_pts = max(2, int(120 * clamp(frac, 0.0, 1.0)))
+    ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    for i in range(n_pts):
+        a = i / 120.0 * 2.0 * math.pi * 1.08 + 0.3
+        # Smooth organic hand-drawn wobble (no sawtooth jitter)
+        rr = 1.0 + 0.018 * math.sin(3.0 * a + 0.6) + 0.012 * math.cos(5.0 * a - 0.9) + 0.008 * math.sin(2.0 * a + 1.4)
+        x, y = rx * rr * math.cos(a), ry * rr * math.sin(a)
+        pts.append((cx + x * ca - y * sa, cy + x * sa + y * ca))
+    if len(pts) > 1:
+        d = ImageDraw.Draw(lay)
+        d.line(pts, fill=(240, 236, 228, 200), width=4)
+        d.line([(x + 3, y + 2) for x, y in pts], fill=(240, 236, 228, 95), width=2)
+
+
+def _vdoc_fit_cinzel(text, size, maxw):
+    while size > 34 and _vdoc_font("Cinzel.ttf", size, 700).getlength(text) > maxw:
+        size -= 4
+    return size
+
+
+def _vdoc_make_letters(text, size):
+    tf = _vdoc_font("Cinzel.ttf", size, 700)
+    letters = []
+    x = 0.0
+    for ch in text:
+        wch = tf.getlength(ch)
+        if ch != " ":
+            asc, desc = tf.getmetrics()
+            im = Image.new("RGBA", (max(10, int(wch) + 30), asc + desc + 30), (0, 0, 0, 0))
+            m = Image.new("L", im.size, 0)
+            ImageDraw.Draw(m).text((15, 15), ch, font=tf, fill=255)
+            gy = np.linspace(0.0, 1.0, im.height)[:, None]
+            col = np.array([0xC8, 0x90, 0x2E]) / 255.0 * (1 - gy[..., None]) + np.array([0xF2, 0xC1, 0x4E]) / 255.0 * gy[..., None]
+            gold = _vdoc_to_img(np.broadcast_to(col, (im.height, im.width, 3))).convert("RGBA")
+            gold.putalpha(m)
+            letters.append((ch, x, _vdoc_shadowed(gold, off=(4, 6), blur=6, op=0.75)))
+        x += wch
+    return letters, x
+
+
+def _vdoc_converge(lay, letters, lt, at, x0, y0, seed=8):
+    rng = np.random.default_rng(seed)
+    for _, x, im in letters:
+        dly = float(rng.random() * 0.35)
+        ox, oy = float(rng.uniform(-340, 340)), float(rng.uniform(-200, 200))
+        sc0 = float(rng.uniform(1.7, 2.6))
+        p = ease_out_cubic((lt - at - dly) / 0.50)
+        if p > 0.01:
+            _vdoc_put(lay, im, x0 + x + im.width / 2 + ox * (1 - p), y0 + oy * (1 - p), scale=sc0 + (1.0 - sc0) * p, alpha=clamp(p * 1.6, 0.0, 1.0))
+
+
+def _vdoc_make_digits(year_text, size=185):
+    yf = _vdoc_font("Montserrat.ttf", size, 900)
+    out = []
+    xx = 0.0
+    for ch in str(year_text):
+        wch = yf.getlength(ch)
+        asc, desc = yf.getmetrics()
+        im = Image.new("RGBA", (max(10, int(wch) + 20), asc + desc + 20), (0, 0, 0, 0))
+        ImageDraw.Draw(im).text((10, 10), ch, font=yf, fill=(242, 234, 223, 255))
+        out.append((xx, _vdoc_shadowed(im, off=(4, 6), blur=8, op=0.45)))
+        xx += wch
+    return out, xx
+
+
+def _vdoc_mblur_h(im, amt):
+    if amt < 1.0:
+        return im
+    acc = None
+    for i in range(5):
+        o = Image.new("RGBA", (im.width + int(amt) + 2, im.height), (0, 0, 0, 0))
+        o.paste(im, (int(amt * i / 4), 0))
+        a = np.asarray(o, np.float32)
+        acc = a if acc is None else acc + a
+    return Image.fromarray((acc / 5.0).astype(np.uint8))
+
+
+def _vdoc_year_overlay(fr, lt, digits, total_w, info_lines, at, x0, y0, dur, side="left", info_font=None, fade_out=False):
+    fade = 1.0 - ease_in_out((lt - (dur - 0.35)) / 0.25) if fade_out else 1.0
+    if lt < at or fade <= 0.01:
+        return fr
+    w, h = fr.size
+    lay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    # Side or full scrim
+    k_sc = ease_in_out((lt - at) / 0.4)
+    xx = np.linspace(0.0, 1.0, w)[None, :] * np.ones((h, 1))
+    if side == "right":
+        xx = 1.0 - xx
+    z = np.zeros((h, w, 4), np.uint8)
+    z[..., 3] = (np.clip(1.0 - xx / 0.65, 0.0, 1.0) ** 1.5 * 0.62 * k_sc * 255).astype(np.uint8)
+    lay.alpha_composite(Image.fromarray(z))
+    tb = lt - (at + 0.18)
+    if tb > 0 and info_lines:
+        box_w = min(780, w - 160)
+        bw = int(box_w * ease_out_cubic(tb / 0.35))
+        bx = clamp(x0 + 30, 60, max(60, w - box_w - 60))
+        by = y0 + (195 if h <= 1100 else 185)
+        lay.alpha_composite(Image.new("RGBA", (max(1, bw), 144), (0, 0, 0, 125)), (int(bx), int(by)))
+        rng = np.random.default_rng(3)
+        f = info_font or _vdoc_font("Montserrat.ttf", 28, 600)
+        d = ImageDraw.Draw(lay)
+        for li, line in enumerate(info_lines[:2]):
+            line = str(line).upper()
+            order = rng.permutation(max(1, len(line)))
+            shown = set(order[: int(len(line) * clamp((tb - 0.1 - li * 0.08) / 0.32, 0.0, 1.0))])
+            cx_t = bx + 26
+            for i, ch in enumerate(line):
+                if i in shown:
+                    d.text((cx_t, by + 26 + li * 48), ch, font=f, fill=(255, 255, 255, 238))
+                cx_t += f.getlength(ch) + 2
+    n = len(digits)
+    for k in range(n):
+        idx = n - 1 - k
+        ts = lt - (at + k * 0.14)
+        if ts <= 0:
+            continue
+        dx, im = digits[idx]
+        p = ease_out_cubic(ts / 0.30)
+        _vdoc_put(lay, _vdoc_mblur_h(im, 65 * (1.0 - p)), x0 + dx + im.width / 2 + 80 * (1.0 - p), y0 + im.height / 2, alpha=clamp(ts / 0.18, 0.0, 1.0))
+    if fade < 0.999:
+        lay = _vdoc_with_alpha(lay, fade)
+    out = fr.convert("RGBA")
+    out.alpha_composite(lay)
+    return out.convert("RGB")
+
+
+def _vdoc_glass_plate(img, pw, tape=True):
+    phh = max(20, int(img.height * pw / max(1, img.width)))
+    ph = img.resize((pw, phh), RESAMPLE).convert("RGBA")
+    g = Image.new("RGBA", (pw + 64, phh + 64), (255, 255, 255, 22))
+    dd = ImageDraw.Draw(g)
+    dd.rectangle([0, 0, g.width - 1, g.height - 1], outline=(240, 235, 225, 145), width=3)
+    g.alpha_composite(ph, (32, 32))
+    if tape:
+        for (tx, ty, ta) in ((0, 0, 40), (g.width - 130, g.height - 56, 40)):
+            t2 = Image.new("RGBA", (155, 44), (235, 228, 210, 72)).rotate(ta, expand=True)
+            g.alpha_composite(t2, (max(0, min(g.width - t2.width, tx - 16)), max(0, min(g.height - t2.height, ty - 24))))
+    return _vdoc_shadowed(g, off=(18, 24), blur=16, op=0.68)
+
+
+def _vdoc_b_card(head, lines, w=1160):
+    bf = _vdoc_font("Montserrat.ttf", 30 if w >= 950 else 26, 500)
+    h = 98 + 46 * max(1, len(lines)) + 34
+    n = _vdoc_fbm(h, w, 21, (60, 15, 4), (0.5, 0.3, 0.2))
+    a = np.clip(0.66 + 0.24 * (n - 0.5), 0.0, 1.0)
+    yy, xx = np.mgrid[0:h, 0:w]
+    edge = np.minimum.reduce([xx, yy, w - 1 - xx, h - 1 - yy]).astype(np.float32)
+    a *= (_vdoc_noise(h, w, 6, 22) * 14 < edge)
+    im = Image.fromarray((np.dstack([np.full((h, w), 0.06), np.full((h, w), 0.045), np.full((h, w), 0.03), a]) * 255).astype(np.uint8))
+    if head:
+        for _, x, li in _vdoc_make_letters(head, _vdoc_fit_cinzel(head, 48 if w >= 950 else 38, w - 64))[0]:
+            im.alpha_composite(li, (int(26 + x) - 8, 6))
+    d = ImageDraw.Draw(im)
+    for i, l in enumerate(lines):
+        d.text((34, 98 + i * 46), l, font=bf, fill=(240, 238, 232, 242))
+    return im
+
+
+def _vdoc_gridshatter(out_fr, gold_tex, p, seed=5):
+    w, h = out_fr.size
+    cols, rows = 5, 3
+    cw, ch = w / cols, h / rows
+    rng = np.random.default_rng(seed)
+    dl = rng.uniform(0.0, 0.12, cols * rows)
+    fl = rng.random(cols * rows) < 0.5
+
+    def _lines(img, k):
+        d = ImageDraw.Draw(img)
+        for i in range(1, cols):
+            x = int(i * cw)
+            d.line([(x, 0), (x, int(h * k))], fill=(222, 178, 96), width=3)
+        for j in range(1, rows):
+            y = int(j * ch)
+            d.line([(0, y), (int(w * k), y)], fill=(222, 178, 96), width=3)
+        return img
+
+    def _flash_col(q):
+        st = [(1.0, 0.98, 0.92), (1.0, 0.86, 0.45), (0.95, 0.55, 0.25), (0.85, 0.35, 0.50)]
+        i = min(int(q * 3), 2)
+        f = q * 3 - i
+        return tuple(int(255 * (st[i][k] + (st[i + 1][k] - st[i][k]) * f)) for k in range(3))
+
+    if p < 0.25:
+        return _lines(out_fr.copy(), ease_in_out(p / 0.25))
+    if p < 0.65:
+        q = (p - 0.25) / 0.40
+        canvas = gold_tex.copy()
+        for j in range(rows):
+            for i in range(cols):
+                k = j * cols + i
+                qi = ease_in_out((q - dl[k]) / 0.75)
+                box = (int(i * cw), int(j * ch), int((i + 1) * cw), int((j + 1) * ch))
+                tile = out_fr.crop(box)
+                sc = 1.0 + 0.14 * qi
+                tw = abs(math.cos(math.pi * qi * (0.5 if fl[k] else 0.2))) * sc
+                face = tile if (not fl[k] or qi < 0.5) else gold_tex.crop(box)
+                t2 = face.resize((max(2, int(tile.width * tw)), max(2, int(tile.height * sc))), BICUBIC)
+                canvas.paste(t2, (int((box[0] + box[2]) / 2 - t2.width / 2), int((box[1] + box[3]) / 2 - t2.height / 2)))
+        return _lines(canvas, 1.0)
+    q = (p - 0.65) / 0.35
+    smear_w = max(8, int(w / (1.0 + 48.0 * (q ** 2))))
+    smeared = out_fr.resize((smear_w, h), Image.Resampling.BILINEAR if hasattr(Image, "Resampling") else Image.BILINEAR).resize((w, h), Image.Resampling.BILINEAR if hasattr(Image, "Resampling") else Image.BILINEAR)
+    return Image.blend(smeared, Image.new("RGB", (w, h), _flash_col(q)), q ** 1.5)
+
+
+def _vdoc_tvoff(src, p):
+    w, h = src.size
+    out = Image.new("RGB", (w, h), (0, 0, 0))
+    if p < 0.60:
+        q = (p / 0.60) ** 3
+        hh = max(3, int(h * (1.0 - q)))
+        f = Image.blend(src.resize((w, hh), BICUBIC), Image.new("RGB", (w, hh), (255, 250, 240)), 0.7 * q)
+        out.paste(f, (0, h // 2 - hh // 2))
+        return out
+    q = ease_in_out((p - 0.60) / 0.40)
+    ww = max(2, int(w * (1.0 - q)))
+    ImageDraw.Draw(out).rectangle([w // 2 - ww // 2, h // 2 - 2, w // 2 + ww // 2, h // 2 + 2], fill=(255, 250, 240))
+    return Image.blend(out, out.filter(ImageFilter.GaussianBlur(8)), 0.5)
+
+
 def draw_story_diagram(canvas, sh, u, beat_p, cx_safe, w, h, is_vert, font_head, font_mono, font_mono_sm):
     """Full-bleed animated code-drawn diagram module (elevation, line, seismograph, bars, dna)."""
     draw = ImageDraw.Draw(canvas)
@@ -739,10 +1268,19 @@ def export_sfx_cues(shots, duration, out_json, profile="vintage_mystery"):
             elif mod == "board":
                 cues.append({"type": "slide", "t": round(t0 + 0.1, 3), "gain": 0.36})
             elif mod == "diagram":
-                scene = bg_photos[sid].copy()
-                draw_story_diagram(scene, sh, u, beat_p, cx_safe, w, h, is_vert, font_head, font_mono, font_mono_sm)
-
-            elif mod == "outro":
+                cues.append({"type": "marker", "t": round(t0 + 0.1, 3), "gain": 0.40})
+            elif mod == "desk":
+                cues.append({"type": "slide", "t": round(t0 + 0.06, 3), "gain": 0.35})
+            elif mod in ("living", "vintage_title", "plates"):
+                cues.append({"type": "boom", "t": round(t0 + 0.05, 3), "gain": 0.55})
+                if mod in ("vintage_title", "plates"):
+                    cues.append({"type": "shimmer", "t": round(min(t1 - 0.1, beat_t), 3), "gain": 0.38})
+            elif mod == "postcard":
+                cues.append({"type": "pop", "t": round(t0 + 0.08, 3), "gain": 0.38})
+            elif mod == "year":
+                cues.append({"type": "impact", "t": round(t0 + 0.05, 3), "gain": 0.55})
+                cues.append({"type": "shimmer", "t": round(min(t1 - 0.1, beat_t), 3), "gain": 0.36})
+            elif mod in ("outro", "endcard"):
                 cues.append({"type": "impact", "t": round(t0 + 0.05, 3), "gain": 0.5})
             if sh.get("stamp"):
                 cues.append({"type": "stamp", "t": round(min(t1 - 0.1, beat_t), 3), "gain": 0.58})
@@ -754,6 +1292,14 @@ def export_sfx_cues(shots, duration, out_json, profile="vintage_mystery"):
                 cues.append({"type": "impact", "t": round(max(0.0, t1 - 0.12), 3), "gain": 0.38})
             elif tr == "dip":
                 cues.append({"type": "drop", "t": round(max(0.0, t1 - 0.4), 3), "gain": 0.40})
+            elif tr == "grid":
+                cues.append({"type": "whoosh", "t": round(max(0.0, t1 - 0.60), 3), "gain": 0.48})
+                cues.append({"type": "boom", "t": round(max(0.0, t1 - 0.10), 3), "gain": 0.58})
+            elif tr == "tvoff":
+                cues.append({"type": "click", "t": round(max(0.0, t1 - 0.35), 3), "gain": 0.45})
+                cues.append({"type": "drop", "t": round(max(0.0, t1 - 0.25), 3), "gain": 0.42})
+            elif tr == "cut":
+                cues.append({"type": "impact", "t": round(max(0.0, t1 - 0.04), 3), "gain": 0.46})
             else:
                 cues.append({"type": "whoosh", "t": round(max(0.0, t1 - 0.26), 3), "gain": 0.32})
     cues.sort(key=lambda c: c["t"])
@@ -889,6 +1435,230 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
     font_mast = load_font(44 if is_vert else 34, bold=True, serif=True)
     font_qmark = load_font(120 if is_vert else 92, bold=True, serif=True)
 
+    # Lazy-init Vintage Documentary assets only when a shot uses a vintage module or transition
+    V_MODS = {"desk", "living", "postcard", "plates", "vintage_title", "year", "endcard"}
+    V_TRANS = {"blurwash", "bfly", "grid", "tvoff"}
+    uses_vdoc = any(
+        s.get("module") in V_MODS
+        or (s.get("module") in ("title", "outro") and s.get("style") == "vintage")
+        or s.get("transition") in V_TRANS
+        or s.get("in") in V_TRANS
+        for s in shots
+    )
+    vdoc_g = {}
+    vdoc_shots = {}
+    if uses_vdoc:
+        vw, vh = (1350, 2400) if is_vert else (2400, 1350)
+        stamp_def = shots[0].get("stamp_pair", ["ARCHIVE", "1942"])
+        if isinstance(stamp_def, str):
+            parts = stamp_def.split()
+            stamp_def = [parts[0] if parts else "ARCHIVE", parts[1] if len(parts) > 1 else "1942"]
+        vdoc_g["parch"] = _vdoc_parchment(vw, vh, seed=3, stamp=stamp_def)
+        vdoc_g["grunge"] = _vdoc_grunge(vw, vh, seed=5)
+        vdoc_g["gold"] = _vdoc_gold_leaf(w, h, seed=31)
+        vdoc_g["smoke"] = [_vdoc_smoke_sprite(ss) for ss in (11, 12, 13)]
+        vdoc_g["ring_rng"] = np.random.default_rng(4).normal(0, 1, 200)
+        rp = np.random.default_rng(12)
+        vdoc_g["particles"] = [(float(rp.uniform(0, 1)), float(rp.uniform(0, 1)), int(rp.integers(0, 3)), float(rp.uniform(-25, 25)), float(rp.uniform(-18, -4))) for _ in range(34)]
+        vdoc_g["qf"] = _vdoc_font("Quicksand.ttf", 48 if is_vert else 54, 600)
+        vdoc_g["info_f"] = _vdoc_font("Montserrat.ttf", 25 if is_vert else 30, 600)
+        vdoc_g["foot_f"] = _vdoc_font("Montserrat.ttf", 20 if is_vert else 22, 400)
+        vdoc_g["sub_f"] = _vdoc_font("Montserrat.ttf", 42 if is_vert else 52, 500)
+
+        def _vdoc_raw(photo_id):
+            raw, ok = load_scene_raw(photo_id, scenes_dir=scenes_dir)
+            if ok:
+                return raw
+            return load_scene_image(photo_id, w, h, scenes_dir=scenes_dir)
+
+        all_sids = [x["id"] for x in shots]
+        for idx_s, s in enumerate(shots):
+            sid_s = s["id"]
+            m_s = s.get("module", "polaroid")
+            if m_s == "title" and s.get("style") == "vintage":
+                m_s = "vintage_title"
+            elif m_s == "outro" and s.get("style") == "vintage":
+                m_s = "endcard"
+            vc = {"mod": m_s}
+            if m_s == "desk":
+                dw_w, dw_h = (1690, 3000) if is_vert else (3000, 1700)
+                dw = _vdoc_wood_desk(dw_w, dw_h).convert("RGBA")
+                prints = s.get("prints") or [x for x in all_sids if x != sid_s][:6]
+                slots = (
+                    [(380, 760, 480, -9), (1290, 640, 420, 8), (420, 2120, 520, 5), (1280, 2180, 480, -7), (280, 1460, 360, 11), (1410, 1380, 360, -5)]
+                    if is_vert else
+                    [(620, 600, 600, -9), (2460, 430, 430, 8), (1720, 360, 640, 4), (2660, 930, 380, 11), (880, 1310, 760, 6), (2330, 1290, 700, -6)]
+                )
+                for pi, pk in enumerate(prints[:len(slots)]):
+                    px_s, py_s, pw_s, pr_s = slots[pi]
+                    c_im, _ = _vdoc_framed(_vdoc_grade(_vdoc_raw(pk), "bw" if pi % 2 == 0 else "sepia", 1.0, fade=0.12), pw_s, border=0.035, color=(238, 232, 218), radius=6, seed=pi, worn=False)
+                    _vdoc_put(dw, c_im, px_s, py_s, ang=pr_s)
+                _vdoc_put(dw, _vdoc_glasses(), 390 if is_vert else 640, 1840 if is_vert else 1020, scale=1.05 if is_vert else 1.25)
+                tgt_id = s.get("target") or sid_s
+                tgt_im = _vdoc_grade(_vdoc_raw(tgt_id), "bw", 0.78, fade=0.12)
+                tgt_w = 820 if is_vert else 980
+                tc_im, _ = _vdoc_framed(tgt_im, tgt_w, border=0.035, color=(238, 232, 218), radius=6, seed=7, worn=False)
+                tx_d, ty_d = (845, 1460) if is_vert else (1550, 900)
+                _vdoc_put(dw, tc_im, tx_d, ty_d, ang=-2)
+                vc["desk"] = dw.convert("RGB")
+                vc["tgt_xy"] = (tx_d, ty_d)
+                y_cfg = s.get("year")
+                if y_cfg is None and s.get("headline") and any(c.isdigit() for c in str(s.get("headline"))):
+                    y_cfg = {"text": str(s["headline"])[:8], "at": 0.6, "info": [s.get("tag", ""), s.get("subline", "")]}
+                if isinstance(y_cfg, dict) and y_cfg.get("text"):
+                    digs, dw_t = _vdoc_make_digits(y_cfg["text"], size=160 if is_vert else 190)
+                    vc["year"] = {"digits": digs, "tw": dw_t, "at": float(y_cfg.get("at", 0.6)), "info": y_cfg.get("info", [])}
+            elif m_s == "living":
+                img = _vdoc_grade(_vdoc_raw(sid_s), s.get("mode", "bw"), 0.82, fade=0.10)
+                bw_l = int(w * 1.12)
+                bh_l = max(int(h * 1.12), int(img.height * bw_l / max(1, img.width)))
+                bw_l = max(bw_l, int(img.width * bh_l / max(1, img.height)))
+                vc["base"] = img.resize((bw_l, bh_l), BICUBIC).convert("RGBA")
+                yy_l = np.linspace(0.0, 1.0, h)[:, None]
+                vc["mask"] = _vdoc_to_img(np.clip((yy_l - 0.30) / 0.35, 0.0, 1.0) * np.ones((1, w))).convert("L")
+                lbl_txt = s.get("label") or s.get("tag")
+                if lbl_txt:
+                    vc["label"] = _vdoc_label(str(lbl_txt), size=36 if is_vert else 44)
+                t_cfg = s.get("title")
+                if not t_cfg and s.get("gold_title") and s.get("headline"):
+                    t_cfg = {"text": s["headline"], "at": float(s.get("beat", 1.2))}
+                if isinstance(t_cfg, dict) and t_cfg.get("text"):
+                    vc["letters"], vc["tw"] = _vdoc_make_letters(str(t_cfg["text"]), _vdoc_fit_cinzel(str(t_cfg["text"]), 78 if is_vert else 102, safe_w))
+                    vc["title_at"] = float(t_cfg.get("at", s.get("beat", 1.2)))
+                smk = s.get("smoke", [])
+                if smk is True:
+                    smk = [[w * 0.32, h * 0.56, 0.85], [w * 0.72, h * 0.50, 0.70]]
+                vc["smoke"] = smk if isinstance(smk, list) else []
+            elif m_s == "postcard":
+                lay = Image.new("RGBA", (vw, vh), (0, 0, 0, 0))
+                photos_cfg = s.get("photos")
+                if not photos_cfg:
+                    sec = all_sids[idx_s + 1] if idx_s + 1 < len(all_sids) else sid_s
+                    photos_cfg = [{"img": sid_s, "label": s.get("tag", "")}]
+                    if s.get("layout") in ("hero_left", "hero_center", "wide_portrait") or s.get("photo2"):
+                        photos_cfg.append({"img": s.get("photo2", sec)})
+                layout_name = s.get("layout", "hero_left")
+                if is_vert:
+                    L = {"slots": [(640, 680, 760, -2.0), (830, 1080, 360, 4.0)], "text": (250, 1285), "cam": [(675, 1170, 0.96), (655, 1190, 1.02)], "fg": 1820}
+                else:
+                    L_MAP = {
+                        "hero_left": {"slots": [(860, 640, 1000, 2), (1560, 900, 640, -3)], "text": (1470, 300), "cam": [(1130, 700, 0.97), (1180, 690, 1.03)], "fg": 980},
+                        "wide_portrait": {"slots": [(800, 620, 1150, 2), (1760, 560, 430, -4)], "text": (1420, 1010), "cam": [(1150, 690, 0.95), (1190, 700, 1.01)], "fg": 1000},
+                        "hero_center": {"slots": [(1000, 690, 1180, -1.5), (1830, 470, 420, -5)], "text": (1640, 860), "cam": [(1220, 700, 0.96), (1170, 690, 1.03)], "fg": 40},
+                    }
+                    L = L_MAP.get(layout_name, L_MAP["hero_left"])
+                for pi, ph in enumerate(photos_cfg[:2]):
+                    px_s, py_s, pw_s, pr_s = L["slots"][pi]
+                    img = _vdoc_grade(_vdoc_raw(ph["img"]), "sepia", 1.1)
+                    maxh = 680 if pi == 0 else 520
+                    pw_fit = min(pw_s, max(120, int(maxh * img.width / max(1, img.height))))
+                    card_im, (fw_s, fh_s) = _vdoc_framed(img, pw_fit, seed=2 + pi)
+                    _vdoc_put(lay, card_im, px_s, py_s, ang=pr_s)
+                    if ph.get("label"):
+                        lb = _vdoc_label(str(ph["label"]), size=36 if is_vert else (44 if pi == 0 else 38), rot=pr_s)
+                        lx = px_s - fw_s / 2 + lb.width / 2 + 10 if pi == 0 else px_s
+                        _vdoc_put(lay, lb, lx, py_s + fh_s / 2 - 10)
+                vc["photos"] = lay
+                vc["L"] = L
+                raw_lines = s.get("lines")
+                if not raw_lines:
+                    raw_lines = []
+                    if s.get("headline"):
+                        raw_lines.append({"text": s["headline"], "at": 0.15})
+                    if s.get("subline"):
+                        raw_lines.append({"text": s["subline"], "at": float(s.get("beat", 0.9))})
+                built_lines = []
+                qf = vdoc_g["qf"]
+                asc_q, desc_q = qf.getmetrics()
+                lh_q = int((asc_q + desc_q) * 1.3)
+                for ln in raw_lines[:3]:
+                    txt_list = ln["text"] if isinstance(ln["text"], list) else [str(ln["text"])]
+                    wmax_q = max(120, int(max(qf.getlength(t_l) for t_l in txt_list)) + 24)
+                    tim = Image.new("RGBA", (wmax_q + 20, lh_q * len(txt_list) + 20), (0, 0, 0, 0))
+                    td = ImageDraw.Draw(tim)
+                    for li_q, t_l in enumerate(txt_list):
+                        td.text((13, 13 + li_q * lh_q), t_l, font=qf, fill=(20, 12, 5, 195))
+                        td.text((10, 10 + li_q * lh_q), t_l, font=qf, fill=(244, 230, 202, 240))
+                    built_lines.append((tim, float(ln.get("at", 0.1))))
+                vc["lines"] = built_lines
+                fg_im = Image.new("RGBA", (2800, 320), (0, 0, 0, 0))
+                if s.get("fg_text"):
+                    ImageDraw.Draw(fg_im).text((0, 0), str(s["fg_text"]), font=_vdoc_font("Quicksand.ttf", 130, 300), fill=(240, 225, 195, 42))
+                vc["fg"] = fg_im
+            elif m_s == "vintage_title":
+                ttl = str(s.get("title") or s.get("headline") or "")
+                pl_id = s.get("plate") or (sid_s if s.get("use_plate") else None)
+                maxw_t = safe_w if is_vert else (1240 if pl_id else 1620)
+                vc["letters"], vc["tw"] = _vdoc_make_letters(ttl, _vdoc_fit_cinzel(ttl, 82 if is_vert else 96, maxw_t))
+                sub_t = s.get("sub") or s.get("subline")
+                if sub_t:
+                    sf_t = vdoc_g["sub_f"]
+                    sw_t = int(sf_t.getlength(str(sub_t))) + 24
+                    asc_s, desc_s = sf_t.getmetrics()
+                    sim = Image.new("RGBA", (sw_t + 10, asc_s + desc_s + 20), (0, 0, 0, 0))
+                    sd = ImageDraw.Draw(sim)
+                    sd.text((12, 12), str(sub_t), font=sf_t, fill=(10, 8, 6, 130))
+                    sd.text((10, 10), str(sub_t), font=sf_t, fill=(245, 242, 235, 255))
+                    vc["sub"] = sim
+                if pl_id:
+                    vc["plate"] = _vdoc_glass_plate(_vdoc_grade(_vdoc_raw(pl_id), "sepia", 1.25), 480 if is_vert else 580)
+            elif m_s == "plates":
+                ps = s.get("plates")
+                if not ps:
+                    sec = all_sids[idx_s + 1] if idx_s + 1 < len(all_sids) else None
+                    ps = [{"img": sid_s}] + ([{"img": sec, "ring_at": float(s.get("beat", 0.9))}] if sec else [])
+                ps = ps[:2]
+                vc["plates"] = []
+                if is_vert:
+                    defs = [(330, 560, 360, 6), (690, 680, 390, -5)] if len(ps) == 2 else [(cx_safe, 600, 520, -4)]
+                else:
+                    defs = [(560, 330, 560, 7), (1370, 520, None, -5)] if len(ps) == 2 else [(1370, 520, None, -5)]
+                for p_it, (px_p, py_p, pw_p, pr_p) in zip(ps, defs):
+                    img = _vdoc_grade(_vdoc_raw(p_it["img"]), "sepia", 1.2)
+                    if pw_p is None:
+                        pw_p = 460 if img.height > img.width else 620
+                    vc["plates"].append((_vdoc_glass_plate(img, p_it.get("w", pw_p)), p_it.get("x", px_p), p_it.get("y", py_p), p_it.get("rot", pr_p), p_it.get("ring_at")))
+                card_cfg = s.get("card")
+                if not card_cfg and (s.get("headline") or s.get("subline") or s.get("bullets")):
+                    c_lines = s.get("bullets") or ([s["subline"]] if s.get("subline") else [])
+                    card_cfg = {"head": s.get("headline", ""), "lines": c_lines, "at": float(s.get("at", 0.25))}
+                if card_cfg:
+                    vc["card"] = _vdoc_b_card(card_cfg.get("head", ""), card_cfg.get("lines", []), w=820 if is_vert else 1200)
+                    vc["card_at"] = float(card_cfg.get("at", 0.25))
+            elif m_s == "year":
+                img = _vdoc_grade(_vdoc_raw(sid_s), "sepia", 1.0, fade=0.06)
+                bw_y = int(w * 1.12)
+                bh_y = max(int(h * 1.12), int(img.height * bw_y / max(1, img.width)))
+                bw_y = max(bw_y, int(img.width * bh_y / max(1, img.height)))
+                vc["base"] = img.resize((bw_y, bh_y), BICUBIC).convert("RGBA")
+                yy_y = np.linspace(0.0, 1.0, h)[:, None]
+                vc["mask"] = _vdoc_to_img(np.clip((yy_y - 0.35) / 0.30, 0.0, 1.0) * np.ones((1, w))).convert("L")
+                fm_y = np.clip(1.0 - np.linspace(0.0, 1.0, w)[None, :] / 0.16, 0.0, 1.0) * np.ones((h, 1))
+                vc["fmask"] = _vdoc_to_img(fm_y).convert("L")
+                y_cfg = s.get("year")
+                if not isinstance(y_cfg, dict):
+                    y_cfg = {"text": str(y_cfg or s.get("headline") or "1942"), "at": float(s.get("at", 0.35)), "side": "left" if is_vert else "right", "info": [s.get("tag", ""), s.get("subline", "")]}
+                digs, dw_t = _vdoc_make_digits(y_cfg.get("text", "1942"), size=168 if is_vert else 200)
+                vc["year"] = {"digits": digs, "tw": dw_t, "at": float(y_cfg.get("at", 0.35)), "side": y_cfg.get("side", "left" if is_vert else "right"), "info": y_cfg.get("info", [])}
+                if s.get("foot"):
+                    ff_y = vdoc_g["foot_f"]
+                    fw_y = int(ff_y.getlength(str(s["foot"]))) + 20
+                    asc_f, desc_f = ff_y.getmetrics()
+                    fim = Image.new("RGBA", (fw_y, asc_f + desc_f + 16), (0, 0, 0, 0))
+                    ImageDraw.Draw(fim).text((8, 8), str(s["foot"]), font=ff_y, fill=(240, 235, 225, 195))
+                    vc["foot"] = fim
+            elif m_s == "endcard":
+                em = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                ed = ImageDraw.Draw(em)
+                ttl = str(s.get("title") or s.get("headline") or "")
+                sz_e = _vdoc_fit_cinzel(ttl, 96 if is_vert else 128, safe_w)
+                ed.text((cx_safe, h // 2 - 20), ttl, font=_vdoc_font("Cinzel.ttf", sz_e, 600), fill=(250, 248, 242, 255), anchor="mm")
+                sub_e = s.get("sub") or s.get("subline")
+                if sub_e:
+                    ed.text((cx_safe, h // 2 + 80), "  ".join(str(sub_e).upper().split(" ")), font=_vdoc_font("Montserrat.ttf", 24 if is_vert else 30, 600), fill=(225, 220, 210, 200), anchor="mm")
+                vc["em"] = (em, em.filter(ImageFilter.GaussianBlur(18)))
+            vdoc_shots[idx_s] = vc
+
     bed_wav = os.path.join(os.path.dirname(out_mp4) or ".", "cinema_score.wav" if use_score else "ambient_bed.wav")
     if not (sfx_wav and os.path.exists(sfx_wav)):
         if use_score:
@@ -1017,7 +1787,7 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
             tilt = -2.1 if shot_idx % 2 == 0 else 2.1
 
             # --- MODULE COMPOSITION ---
-            if mod == "title":
+            if mod == "title" and sh.get("style") != "vintage":
                 scene = bg_photos[sid].copy()
                 draw = ImageDraw.Draw(scene)
                 draw_red_tag(draw, sh.get("tag", "CASE FILE: 1942"), cx_safe, int(h * 0.30), font_mono)
@@ -1291,7 +2061,7 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
                 scene = bg_photos[sid].copy()
                 draw_story_diagram(scene, sh, u, beat_p, cx_safe, w, h, is_vert, font_head, font_mono, font_mono_sm)
 
-            elif mod == "outro":
+            elif mod == "outro" and sh.get("style") != "vintage":
                 scene = bg_photos[sid].copy()
                 draw = ImageDraw.Draw(scene)
                 draw_red_tag(draw, sh.get("tag", "PART 1 COMPLETE"), cx_safe, int(h * 0.28), font_mono)
@@ -1315,34 +2085,194 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
                 if sh.get("stamp"):
                     draw_stamp(scene, sh["stamp"], cx_safe + 90, sc_y + 105, -7.5, beat_p, font_stamp)
 
+            elif shot_idx in vdoc_shots and vdoc_shots[shot_idx]["mod"] in ("desk", "living", "postcard", "vintage_title", "plates", "year", "endcard"):
+                vc = vdoc_shots[shot_idx]
+                vmod = vc["mod"]
+                if vmod == "desk":
+                    hold = max(0.3, dur - 0.75)
+                    p_d = clamp((local_t - hold) / 0.75, 0.0, 1.0) ** 3
+                    tx_d, ty_d = vc["tgt_xy"]
+                    cx_d = (tx_d - 55 + 35 * clamp(local_t / hold, 0.0, 1.0)) * (1.0 - p_d) + tx_d * p_d
+                    cy_d = (ty_d - 45 + 30 * clamp(local_t / hold, 0.0, 1.0)) * (1.0 - p_d) + ty_d * p_d
+                    z0_d = 0.66 + 0.08 * ease_in_out(local_t / hold)
+                    z_d = math.exp(math.log(z0_d) + (math.log(1.99) - math.log(z0_d)) * p_d)
+                    scene = _vdoc_cam(vc["desk"], cx_d, cy_d, z_d, math.radians(-2) * -p_d, size=(w, h))
+                    if vc.get("year"):
+                        yv = vc["year"]
+                        scene = _vdoc_year_overlay(scene, local_t, yv["digits"], yv["tw"], yv["info"], yv["at"], 90 if is_vert else 110, 420 if is_vert else 300, dur, side="left", info_font=vdoc_g["info_f"], fade_out=True)
+                    scene = _vdoc_leaks(scene, t_sec, 0.30 * (1.0 - p_d))
+                    if shot_idx == 0 and local_t < 0.45:
+                        scene = Image.blend(Image.new("RGB", (w, h)), scene, ease_in_out(local_t / 0.45))
+                elif vmod == "living":
+                    base = vc["base"]
+                    z1 = float(sh.get("zoom", 1.08))
+                    dx_p = float(sh.get("pan", 40))
+                    zb = max(w / base.width, h / base.height) * 1.04
+                    far = _vdoc_cam(base, base.width / 2 + dx_p * u * 0.4, base.height / 2, zb * (1.0 + (z1 - 1.0) * 0.35 * ease_in_out(u)), size=(w, h))
+                    near = _vdoc_cam(base, base.width / 2 + dx_p * u, base.height / 2, zb * (1.0 + (z1 - 1.0) * ease_in_out(u)), size=(w, h))
+                    near.putalpha(vc["mask"])
+                    scene = far.convert("RGB")
+                    scene.paste(near, (0, 0), near)
+                    if vc.get("smoke"):
+                        s_rgba = scene.convert("RGBA")
+                        _vdoc_smoke_layer(s_rgba, local_t, vc["smoke"], vdoc_g["smoke"])
+                        scene = s_rgba.convert("RGB")
+                    scene = Image.blend(scene, Image.new("RGB", (w, h)), float(sh.get("dark", 0.04)))
+                    if sh.get("darken_at") and t_sec > float(sh["darken_at"]):
+                        scene = Image.blend(scene, Image.new("RGB", (w, h)), 0.52 * ease_in_out((t_sec - float(sh["darken_at"])) / 1.0))
+                    if vc.get("label"):
+                        lat = float(sh.get("label_at", 0.35))
+                        if local_t > lat:
+                            sc_c = scene.convert("RGBA")
+                            lb = vc["label"]
+                            lx_l = (90 + lb.width / 2) if is_vert else (140 + lb.width / 2)
+                            ly_l = 1280 if is_vert else (h - 145)
+                            _vdoc_put(sc_c, lb, lx_l, ly_l, alpha=ease_in_out((local_t - lat) / 0.38))
+                            scene = sc_c.convert("RGB")
+                    if vc.get("letters"):
+                        lay_t = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                        _vdoc_converge(lay_t, vc["letters"], local_t, vc["title_at"], cx_safe - vc["tw"] / 2 if is_vert else 120, 920 if is_vert else 700, seed=9)
+                        if sh.get("darken_at") and t_sec > float(sh["darken_at"]) + 0.6:
+                            lay_t = _vdoc_with_alpha(lay_t, 1.0 - ease_in_out((t_sec - float(sh["darken_at"]) - 0.6) / 0.45))
+                        sc_c = scene.convert("RGBA")
+                        sc_c.alpha_composite(lay_t)
+                        scene = sc_c.convert("RGB")
+                elif vmod == "postcard":
+                    L = vc["L"]
+                    q_pc = local_t / max(3.5, dur)
+                    (a0, b0, z0), (a1, b1, z1) = L["cam"]
+                    ez = ease_in_out(q_pc)
+                    cx_p = a0 + (a1 - a0) * ez
+                    cy_p = b0 + (b1 - b0) * ez
+                    z_p = z0 + (z1 - z0) * ez
+                    bg_pc = _vdoc_cam(vdoc_g["parch"], vdoc_g["parch"].width / 2 + (cx_p - vdoc_g["parch"].width / 2) * 0.6, vdoc_g["parch"].height / 2 + (cy_p - vdoc_g["parch"].height / 2) * 0.6, z_p * 0.97, size=(w, h))
+                    ph_pc = _vdoc_cam(vc["photos"], cx_p, cy_p, z_p, size=(w, h))
+                    bg_pc.paste(ph_pc, (0, 0), ph_pc)
+                    lay_pc = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    tx_p, ty_p = sh.get("text_xy", L["text"])
+                    yoff = 0
+                    for im_l, at_l in vc["lines"]:
+                        if local_t > at_l:
+                            _vdoc_put(lay_pc, im_l, (tx_p - cx_p) * z_p + w / 2 + im_l.width / 2 * z_p, (ty_p + yoff - cy_p) * z_p + h / 2, scale=z_p, alpha=ease_in_out((local_t - at_l) / 0.42))
+                        yoff += im_l.height + 10
+                    sc_c = bg_pc.convert("RGBA")
+                    sc_c.alpha_composite(lay_pc)
+                    fl_pc = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    fl_pc.paste(vc["fg"], (int(200 - 240 * q_pc - sh["t0"] * 20) % 400 - 200, L["fg"]), vc["fg"])
+                    sc_c.alpha_composite(fl_pc)
+                    scene = sc_c.convert("RGB")
+                elif vmod == "vintage_title":
+                    scene = _vdoc_cam(vdoc_g["grunge"], vdoc_g["grunge"].width / 2 + 28 * local_t, vdoc_g["grunge"].height / 2, 0.84 + 0.02 * local_t, size=(w, h))
+                    lay_vt = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    at_vt = float(sh.get("at", 0.05))
+                    if vc.get("plate"):
+                        px_v = (cx_safe + 10 * local_t) if is_vert else (1550 + 20 * local_t)
+                        py_v = 560 if is_vert else 520
+                        _vdoc_put(lay_vt, vc["plate"], px_v, py_v, scale=0.80, ang=6 - 1.5 * local_t)
+                        _vdoc_chalk_ring(lay_vt, px_v + 4, py_v - 12, 240 if is_vert else 330, 290 if is_vert else 390, ease_in_out((local_t - at_vt - 0.4) / 0.45), vdoc_g["ring_rng"])
+                        x0_vt = (cx_safe - vc["tw"] / 2) if is_vert else 110
+                        y0_vt = 980 if is_vert else 560
+                    else:
+                        x0_vt = int(cx_safe - vc["tw"] / 2)
+                        y0_vt = int(h * 0.44)
+                    _vdoc_converge(lay_vt, vc["letters"], local_t, at_vt, x0_vt, y0_vt)
+                    if vc.get("sub"):
+                        wp = ease_in_out((local_t - float(sh.get("sub_at", at_vt + 0.65))) / 0.38)
+                        if wp > 0.01:
+                            sb = vc["sub"].crop((0, 0, max(1, int(vc["sub"].width * wp)), vc["sub"].height))
+                            lay_vt.paste(sb, (int(x0_vt + 4), int(y0_vt + (74 if is_vert else 66))), sb)
+                    sc_c = scene.convert("RGBA")
+                    sc_c.alpha_composite(lay_vt)
+                    scene = sc_c.convert("RGB")
+                elif vmod == "plates":
+                    scene = _vdoc_cam(vdoc_g["grunge"], vdoc_g["grunge"].width / 2 - 40 + 26 * local_t, vdoc_g["grunge"].height / 2, 0.84 + 0.02 * local_t, size=(w, h))
+                    lay_pl = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    n_pl = len(vc["plates"])
+                    for pi_l, (im_pl, px_pl, py_pl, pr_pl, r_at) in enumerate(vc["plates"]):
+                        sx_pl = (-12 if pi_l == 0 and n_pl == 2 else 14) * local_t
+                        _vdoc_put(lay_pl, im_pl, px_pl + sx_pl, py_pl, ang=pr_pl + (-1.0 if pr_pl > 0 else 1.2) * local_t)
+                        if r_at is not None:
+                            _vdoc_chalk_ring(lay_pl, px_pl + sx_pl, py_pl - 16, im_pl.width * 0.48, im_pl.height * 0.45, ease_in_out((local_t - float(r_at)) / 0.45), vdoc_g["ring_rng"], ang=6)
+                    if vc.get("card") is not None:
+                        cq = ease_out_cubic((local_t - vc["card_at"]) / 0.45)
+                        if cq > 0.01:
+                            _vdoc_put(lay_pl, vc["card"], cx_safe if is_vert else 680, (1160 if is_vert else 840) + 40 * (1.0 - cq), alpha=cq)
+                    sc_c = scene.convert("RGBA")
+                    sc_c.alpha_composite(lay_pl)
+                    scene = sc_c.convert("RGB")
+                elif vmod == "year":
+                    base = vc["base"]
+                    bw_y = base.width
+                    zb_y = max(w / bw_y, h / base.height) * 1.04
+                    far = _vdoc_cam(base, bw_y / 2 + 28 * u, base.height * 0.48, zb_y * (1.02 + 0.04 * ease_in_out(u)), size=(w, h))
+                    near = _vdoc_cam(base, bw_y / 2 + 76 * u, base.height * 0.48, zb_y * (1.04 + 0.09 * ease_in_out(u)), size=(w, h))
+                    near.putalpha(vc["mask"])
+                    scene = far.convert("RGB")
+                    scene.paste(near, (0, 0), near)
+                    fg_y = _vdoc_cam(base, bw_y * 0.08, base.height * 0.6, zb_y * 2.1, size=(w, h)).filter(ImageFilter.GaussianBlur(26))
+                    fg_y.putalpha(vc["fmask"])
+                    scene.paste(fg_y, (int(-36 * u), 0), fg_y)
+                    yv = vc["year"]
+                    x0_y = (100 if is_vert else 1010) if yv["side"] == "right" else 100
+                    if is_vert:
+                        x0_y = 100
+                    scene = _vdoc_year_overlay(scene, local_t, yv["digits"], yv["tw"], yv["info"], yv["at"], x0_y, 380 if is_vert else 230, dur, side=yv["side"], info_font=vdoc_g["info_f"], fade_out=False)
+                    if vc.get("foot") and local_t > yv["at"] + 0.45:
+                        sc_c = scene.convert("RGBA")
+                        sc_c.alpha_composite(_vdoc_with_alpha(vc["foot"], ease_in_out((local_t - yv["at"] - 0.45) / 0.45)), (90 if is_vert else 110, 1290 if is_vert else h - 130))
+                        scene = sc_c.convert("RGB")
+                    scene = _vdoc_particles(_vdoc_leaks(scene, t_sec, 0.36), t_sec, vdoc_g["particles"])
+                elif vmod == "endcard":
+                    em, glow_e = vc["em"]
+                    k_e = ease_in_out((local_t - 0.12) / 0.50) * (1.0 - ease_in_out((local_t - (dur - 0.40)) / 0.40))
+                    sc_c = Image.new("RGB", (w, h), (10, 9, 8)).convert("RGBA")
+                    for l_e, a_e in ((glow_e, 0.9), (glow_e, 0.6), (em, 1.0)):
+                        sc_c.alpha_composite(_vdoc_with_alpha(l_e, a_e * k_e))
+                    scene = sc_c.convert("RGB")
+
             else:
                 scene = desk.copy()
                 pol = build_polaroid_rgba(card_photos[sid], sh.get("tag", ""), font_mono_sm)
                 paste_with_shadow(scene, pol, cx_safe, int(h * 0.36), angle_deg=tilt)
 
-            # --- CONTINUOUS FILMED CAMERA DRIFT (smooth ease + handheld breathing + finale pull-back) ---
-            is_odd = shot_idx % 2 == 0
-            u_e = ease_in_out(u)
-            if mod == "outro":
-                # Dramatic slow finale pull-back revealing the entire closing world
-                base_zoom = 1.12 - 0.12 * u_e
-                eff_zoom = base_zoom
+            # --- CONTINUOUS FILMED CAMERA DRIFT (vintage shots already animate their own camera) ---
+            if shot_idx in vdoc_shots and vdoc_shots[shot_idx]["mod"] in ("desk", "living", "postcard", "year", "endcard"):
+                frame_img = scene
             else:
-                base_zoom = (1.00 + 0.05 * u_e) if is_odd else (1.05 - 0.05 * u_e)
-                eff_zoom = base_zoom + (0.065 * beat_p if mod in ("title", "photo_full") else 0.0)
-            rot_deg = ((-0.38 + 0.76 * u_e) if is_odd else (0.38 - 0.76 * u_e)) + math.sin(t_sec * 0.75) * 0.12
-            # Gentle handheld breathing pan toward next move direction
-            pan_x = (12.0 * u_e - 6.0) * (1.0 if is_odd else -1.0) + math.sin(t_sec * 0.9) * 3.5
-            pan_y = math.cos(t_sec * 0.65) * 3.0
-            inv_s = 1.0 / eff_zoom
-            rad = math.radians(rot_deg)
-            ca, sa = math.cos(rad) * inv_s, math.sin(rad) * inv_s
-            cx_f, cy_f = w * 0.5, h * 0.5
-            a_m, b_m = ca, -sa
-            d_m, e_m = sa, ca
-            c_m = cx_f - a_m * cx_f - b_m * cy_f + pan_x
-            f_m = cy_f - d_m * cx_f - e_m * cy_f + pan_y
-            frame_img = scene.transform((w, h), Image.Transform.AFFINE, (a_m, b_m, c_m, d_m, e_m, f_m), resample=BILINEAR)
+                is_odd = shot_idx % 2 == 0
+                u_e = ease_in_out(u)
+                if mod == "outro":
+                    base_zoom = 1.12 - 0.12 * u_e
+                    eff_zoom = base_zoom
+                else:
+                    base_zoom = (1.00 + 0.05 * u_e) if is_odd else (1.05 - 0.05 * u_e)
+                    eff_zoom = base_zoom + (0.065 * beat_p if mod in ("title", "photo_full") else 0.0)
+                rot_deg = ((-0.38 + 0.76 * u_e) if is_odd else (0.38 - 0.76 * u_e)) + math.sin(t_sec * 0.75) * 0.12
+                pan_x = (12.0 * u_e - 6.0) * (1.0 if is_odd else -1.0) + math.sin(t_sec * 0.9) * 3.5
+                pan_y = math.cos(t_sec * 0.65) * 3.0
+                inv_s = 1.0 / eff_zoom
+                rad = math.radians(rot_deg)
+                ca, sa = math.cos(rad) * inv_s, math.sin(rad) * inv_s
+                cx_f, cy_f = w * 0.5, h * 0.5
+                a_m, b_m = ca, -sa
+                d_m, e_m = sa, ca
+                c_m = cx_f - a_m * cx_f - b_m * cy_f + pan_x
+                f_m = cy_f - d_m * cx_f - e_m * cy_f + pan_y
+                frame_img = scene.transform((w, h), Image.Transform.AFFINE, (a_m, b_m, c_m, d_m, e_m, f_m), resample=BILINEAR)
+
+            # --- INCOMING TRANSITION (blurwash / bfly) ---
+            prev_tr = shots[shot_idx - 1].get("transition", "") if shot_idx > 0 else ""
+            in_tr = sh.get("in") or ("blurwash" if prev_tr == "blurwash" else ("bfly" if (shot_idx in vdoc_shots and vdoc_shots[shot_idx]["mod"] in ("plates", "vintage_title")) else ""))
+            if in_tr == "blurwash" and local_t < 0.34:
+                q_in = ease_in_out(local_t / 0.34)
+                cream_im = Image.new("RGB", (w, h), (214, 186, 140))
+                z_in = 1.08 - 0.08 * ease_out_cubic(local_t / 0.34)
+                frame_img = Image.blend(cream_im, _vdoc_cam(frame_img, w / 2, h / 2, z_in, size=(w, h)).filter(ImageFilter.GaussianBlur(22 * (1.0 - q_in))), q_in)
+            elif in_tr == "bfly" and local_t < 0.48:
+                q_in = ease_out_cubic(local_t / 0.48)
+                z_in = math.exp(math.log(1.95) * (1.0 - q_in))
+                if z_in > 1.005:
+                    frame_img = _vdoc_cam(frame_img, w / 2, h / 2, z_in, size=(w, h)).filter(ImageFilter.GaussianBlur(8 * (z_in - 1.0)))
 
             if glow > 0.0:
                 frame_img = apply_soft_glow(frame_img, glow)
@@ -1355,14 +2285,28 @@ def render_reel(audio_path, shots_path, out_mp4, mode="9:16", srt_out=None, cues
             frame_buf *= (1.0 + math.sin(f12 * 3.7) * 0.015)
             frame_buf *= vig_mult
 
-            # --- TRANSITION OUT (last 0.25s with real directional motion blur on whips!) ---
-            if local_t > dur - 0.25:
-                tp = (local_t - (dur - 0.25)) / 0.25
-                tr = sh.get("transition", "whip")
-                if tr == "flash":
+            # --- TRANSITION OUT (whip, flash, dip, cut, blurwash, grid, tvoff) ---
+            tr = sh.get("transition", "whip")
+            tr_win = 0.60 if tr == "grid" else 0.45 if tr == "tvoff" else 0.34 if tr == "blurwash" else 0.25
+            if local_t > dur - tr_win:
+                tp = clamp((local_t - (dur - tr_win)) / tr_win, 0.0, 1.0)
+                if tr == "cut":
+                    pass
+                elif tr == "flash":
                     frame_buf += 210.0 * math.sin(tp * math.pi)
                 elif tr == "dip":
                     frame_buf *= (1.0 - tp)
+                elif tr == "blurwash":
+                    tmp_im = Image.fromarray(np.clip(frame_buf, 0, 255).astype(np.uint8), "RGB")
+                    cream_im = Image.new("RGB", (w, h), (214, 186, 140))
+                    bw_im = Image.blend(tmp_im.filter(ImageFilter.GaussianBlur(24 * tp)), cream_im, 0.90 * ease_in_out(tp))
+                    np.copyto(frame_buf, bw_im)
+                elif tr == "grid" and uses_vdoc:
+                    tmp_im = Image.fromarray(np.clip(frame_buf, 0, 255).astype(np.uint8), "RGB")
+                    np.copyto(frame_buf, _vdoc_gridshatter(tmp_im, vdoc_g["gold"], tp, seed=5 + shot_idx))
+                elif tr == "tvoff":
+                    tmp_im = Image.fromarray(np.clip(frame_buf, 0, 255).astype(np.uint8), "RGB")
+                    np.copyto(frame_buf, _vdoc_tvoff(tmp_im, tp))
                 else:
                     # Whip-push with directional horizontal motion blur
                     shift = int(tp * 76)

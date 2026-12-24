@@ -12,6 +12,12 @@ The whole video is driven by one file, `shots.json`. Before planning, read `refe
 
 Scripts live in `scripts/` next to this file (call it `$SKILL`). Work in a project folder `$P` (e.g. `~/Documents/Documentary/<title>`), and keep everything there.
 
+## -2. Ask Platform & Length First (Before Scripting or Rendering)
+If the user has not specified the target social platform or length yet, ask **two quick questions first**:
+1. **Platform / Format:** **YouTube (`16:9` horizontal)** or **Instagram Reels / YouTube Shorts (`9:16` vertical)**?
+2. **Length / Parts:** Target duration (e.g., **8–12 min** single video for YouTube `16:9`, or **~1.5 min / ~85–95 s sequential parts** for Instagram `9:16`).
+- If the user picks **`9:16` vertical**, use `render_dossier.py` (which now supports all vintage looks: `desk`, `living`, `postcard`, `vintage_title`, `plates`, `year`, `endcard`, `blurwash`, `bfly`, `grid`, `tvoff` in `1080×1920`). If they pick **`16:9` vintage sepia**, you can use either `$SKILL/scripts/render.py` + `sound.py` or `render_dossier.py --mode 16:9`.
+
 ## -1. Topic Research & Script (if the user has no topic or script yet)
 If the user asks to **find a viral history topic**, **research trending documentary ideas**, or **write a YouTube history script** before they have a voiceover, read `references/viral-topic-research.md` and follow its **2-stage workflow**:
 - **Stage 1:** Research breakout history documentaries/anniversaries, score 20 real documented topics on the 6 viral factors (Fame, Curiosity Gap, Stakes & Emotion, Story Shape, Visual Potential, Demand), and output ONLY the **Top 5** ranked by Viral Score — then **STOP** and wait for `1–5` (or `MORE`).
@@ -61,7 +67,8 @@ Write `$P/want.json` as `{"key": "Exact File Title.jpg"}` with short snake_case 
 python3 $SKILL/scripts/images.py fetch $P $P/want.json
 python3 $SKILL/scripts/images.py sheet $P      # look at $P/sources_sheet.jpg
 ```
-Look at the sheet and replace anything that is wrong: wrong person, a map instead of a photo, colour or modern images, watermarks. Leave out graphic images of the dead or wounded. If the user supplied photos, save them as `$P/img/<key>.jpg` and skip the search. If Wikimedia can't be reached, ask the user for images.
+Look at the sheet and replace anything that is wrong: wrong person, a map instead of a photo, colour or modern images, watermarks. Leave out graphic images of the dead or wounded. If the user supplied photos, save them as `$P/img/<key>.jpg` and skip searching for those keys.
+- **Hybrid Real-First + AI-Fallback:** Always use real Public Domain / CC archival photos (from Wikimedia Commons or Library of Congress via `research_dossier.py`) and user-supplied photos first. Only for beats where no usable real archival photo exists (atmospheric scenes, reconstructions, silhouettes — **never** fake AI portraits of real living people), generate matching monochrome/sepia stills via `image-generator`, save them as `$P/img/<key>.jpg`, inspect the combined `sources_sheet.jpg`, and mark them as AI-generated in `credits.json`.
 
 ## 5. Write `$P/shots.json`
 Follow `references/shot-schema.md` exactly. The rules that matter most:
